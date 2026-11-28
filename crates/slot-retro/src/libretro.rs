@@ -581,6 +581,23 @@ impl RetroCore for LibretroCore {
         LibretroCore::set_option(self, key, value);
     }
 
+    fn set_cheats(&mut self, codes: &[String]) {
+        if !self.loaded {
+            return;
+        }
+        let (Some(reset), Some(set)) = (self.api.cheat_reset, self.api.cheat_set) else {
+            return;
+        };
+        let _a = Active::bind(&mut self.host);
+        unsafe { reset() };
+        for (index, code) in codes.iter().enumerate() {
+            let Ok(code) = CString::new(code.as_str()) else {
+                continue;
+            };
+            unsafe { set(index as c_uint, true, code.as_ptr()) };
+        }
+    }
+
     fn load(&mut self, rom: &Path) -> Result<(), CoreError> {
         self.unload();
         self.state_size = None;

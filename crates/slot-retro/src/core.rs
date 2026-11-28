@@ -90,6 +90,10 @@ pub trait RetroCore: Send {
         self.run_frame(p1);
     }
     fn set_option(&mut self, _key: &str, _value: &str) {}
+    /// The cheats to play with, replacing any before: each a code as the
+    /// cheat files give it ("+" between the lines of a multi-line code).
+    /// None turns every cheat off.
+    fn set_cheats(&mut self, _codes: &[String]) {}
     fn set_frame_skip(&mut self, _skip: bool) {}
     fn video_size(&self) -> (u32, u32) {
         (GBA_W, GBA_H)

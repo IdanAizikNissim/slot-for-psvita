@@ -97,6 +97,7 @@ enum Cmd {
     EndLink,
     BeginCable(u8, Box<dyn LinkChannel>),
     SetOption(String, String),
+    SetCheats(Vec<String>),
     Refresh,
     Reset,
 }
@@ -308,6 +309,13 @@ impl EmuHandle {
             &self.shared,
             Cmd::SetOption(key.to_owned(), value.to_owned()),
         );
+    }
+
+    /// The cheats to play with, replacing any before (see
+    /// RetroCore::set_cheats). Sent before the game has loaded, they wait
+    /// for it.
+    pub fn set_cheats(&self, codes: Vec<String>) {
+        request(&self.cmds, &self.shared, Cmd::SetCheats(codes));
     }
 
     pub fn set_fixed_present(&self, fixed: bool) {
@@ -1119,6 +1127,10 @@ impl Worker {
             }
             Cmd::SetOption(key, value) => {
                 core.set_option(&key, &value);
+            }
+            Cmd::SetCheats(codes) => {
+                eprintln!("slot: emu: {} cheats on", codes.len());
+                core.set_cheats(&codes);
             }
             Cmd::Reset => {
                 core.reset();

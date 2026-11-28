@@ -99,6 +99,7 @@ pub enum QuickRow {
     ControlsCollections,
     ControlsInGame,
     LeftStick,
+    TouchShelf,
     ScreenGeneral,
     Brightness,
     BlueLight,
@@ -149,7 +150,7 @@ pub enum QuickRow {
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 135 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 136 + cfg!(feature = "nds") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -240,6 +241,7 @@ impl QuickRow {
         QuickRow::ControlsCollections,
         QuickRow::ControlsInGame,
         QuickRow::LeftStick,
+        QuickRow::TouchShelf,
         QuickRow::ScreenGeneral,
         QuickRow::Brightness,
         QuickRow::BlueLight,
@@ -451,12 +453,13 @@ impl QuickRow {
         QuickRow::GbStretch,
     ];
 
-    pub const GAME: [QuickRow; 7] = [
+    pub const GAME: [QuickRow; 8] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Rewind,
         QuickRow::Rumble,
         QuickRow::LeftStick,
+        QuickRow::TouchShelf,
         QuickRow::ResumeInsert,
         QuickRow::ResumePowerOn,
     ];
@@ -538,6 +541,7 @@ impl QuickRow {
             | QuickRow::Rewind
             | QuickRow::Rumble
             | QuickRow::LeftStick
+            | QuickRow::TouchShelf
             | QuickRow::ResumeInsert
             | QuickRow::ResumePowerOn => &QuickRow::GAME,
             QuickRow::Wallpaper
@@ -692,6 +696,7 @@ impl QuickRow {
             QuickRow::Screen => "Screen",
             QuickRow::Rumble => "Rumble",
             QuickRow::LeftStick => "Left Stick as D-Pad",
+            QuickRow::TouchShelf => "Touch Shelf",
             QuickRow::ScreenGeneral => "General",
             QuickRow::Brightness | QuickRow::PlayBrightness => "Brightness",
             QuickRow::BlueLight | QuickRow::PlayBlueLight => "Blue Light",

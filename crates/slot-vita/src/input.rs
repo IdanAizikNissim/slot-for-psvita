@@ -7,7 +7,8 @@
 //! - a finger on the rear touchpad's left half is L2 (hold to rewind), on its
 //!   right half R2 (hold to fast-forward);
 //! - a finger on the front screen is slot's Menu button, both as a tap and as
-//!   the held modifier for chords.
+//!   the held modifier for chords; on the shelf (with Touch Shelf on) it is a
+//!   gesture instead, handed to App::touch, and a tap on the slot is Menu.
 //!
 //! The left stick steers like the d-pad when the app asks for it, as on the
 //! H700 sticks.
@@ -76,10 +77,25 @@ const STICK_ON: u8 = 64;
 /// Travel below which a stick press lets go (hysteresis).
 const STICK_OFF: u8 = 40;
 
+/// The front panel's resolution, twice the screen's.
+const FRONT_SCALE: f32 = 2.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Touch {
+    Menu,
+    Shelf,
+}
+
 pub struct VitaInput {
     held: u32,
     steer: bool,
     stick: [bool; 4],
+    /// New touches are shelf gestures (route_touch).
+    shelf: bool,
+    /// What the finger on the front screen is, decided when it lands.
+    touch: Option<Touch>,
+    /// Where it is, in canvas pixels, while it is a shelf gesture.
+    shelf_at: Option<[f32; 2]>,
 }
 
 impl VitaInput {
@@ -88,7 +104,21 @@ impl VitaInput {
             held: 0,
             steer: false,
             stick: [false; 4],
+            shelf: false,
+            touch: None,
+            shelf_at: None,
         }
+    }
+
+    /// Whether a finger landing from now on is a shelf gesture or the Menu
+    /// button. A touch keeps what it was when it landed until it lifts.
+    pub fn route_touch(&mut self, shelf: bool) {
+        self.shelf = shelf;
+    }
+
+    /// The shelf gesture's finger, in canvas pixels, for App::touch.
+    pub fn shelf_touch(&self) -> Option<[f32; 2]> {
+        self.shelf_at
     }
 
     pub fn steer_with_stick(&mut self, on: bool) {
@@ -114,8 +144,21 @@ impl VitaInput {
                 down.push(*btn);
             }
         }
-        if pad.front_touches > 0 {
-            down.push(Btn::Menu);
+        self.shelf_at = None;
+        match pad.front_touches > 0 {
+            false => self.touch = None,
+            true => match *self.touch.get_or_insert(match self.shelf {
+                true => Touch::Shelf,
+                false => Touch::Menu,
+            }) {
+                Touch::Menu => down.push(Btn::Menu),
+                Touch::Shelf => {
+                    self.shelf_at = Some([
+                        pad.front_x as f32 / FRONT_SCALE,
+                        pad.front_y as f32 / FRONT_SCALE,
+                    ])
+                }
+            },
         }
         if pad.rear_left > 0 {
             down.push(Btn::L2);

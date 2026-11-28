@@ -139,7 +139,33 @@ fn render(conf: &RommConf) -> String {
 }
 
 fn random_id() -> io::Result<String> {
+    random_id_from(Path::new("/dev/urandom"))
+}
+
+/// Sixteen random bytes in hex, read from `device`, or from ring's generator
+/// where there is no such device (the PS Vita).
+fn random_id_from(device: &Path) -> io::Result<String> {
     let mut bytes = [0u8; 16];
-    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    let read = fs::File::open(device).and_then(|mut f| f.read_exact(&mut bytes));
+    if read.is_err() {
+        rustls::crypto::ring::default_provider()
+            .secure_random
+            .fill(&mut bytes)
+            .map_err(|_| io::Error::other("no random source"))?;
+    }
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_comes_without_a_random_device() {
+        let none = Path::new("/no/such/random/device");
+        let (a, b) = (random_id_from(none).unwrap(), random_id_from(none).unwrap());
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()), "{a}");
+        assert_ne!(a, b);
+    }
 }

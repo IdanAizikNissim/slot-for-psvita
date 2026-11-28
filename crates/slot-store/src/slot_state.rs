@@ -472,6 +472,8 @@ pub struct SlotState {
     pub nickname: String,
     pub gb_core: Core,
     pub left_stick_dpad: bool,
+    /// Swipe, tap, push and hold carts on a touch screen.
+    pub touch_shelf: bool,
     pub lid_off_min: Option<u8>,
     pub bezel_gba: BezelPick,
     pub bezel_gb: BezelPick,
@@ -661,6 +663,7 @@ impl Default for SlotState {
             nickname: String::new(),
             gb_core: Core::Gambatte,
             left_stick_dpad: true,
+            touch_shelf: true,
             lid_off_min: None,
             bezel_gba: BezelPick::Ags102,
             bezel_gb: BezelPick::Ags102,
@@ -794,6 +797,7 @@ pub fn write_slot_state(root: &Path, s: &SlotState) -> std::io::Result<()> {
     }
     text.push_str(&format!("gb_core={}\n", s.gb_core.as_str()));
     text.push_str(&format!("left_stick_dpad={}\n", s.left_stick_dpad as u8));
+    text.push_str(&format!("touch_shelf={}\n", s.touch_shelf as u8));
     text.push_str(&format!("resume_insert={}\n", s.resume_insert as u8));
     text.push_str(&format!("resume_power_on={}\n", s.resume_power_on as u8));
     if let Some(min) = s.lid_off_min {
@@ -902,6 +906,7 @@ fn parse(text: &str) -> Option<SlotState> {
     let mut nickname = None;
     let mut gb_core = None;
     let mut left_stick_dpad = None;
+    let mut touch_shelf = None;
     let mut lid_off_min = None;
     let mut bezel_gba = None;
     let mut bezel_gb = None;
@@ -972,6 +977,7 @@ fn parse(text: &str) -> Option<SlotState> {
             "nickname" => nickname = Some(value.to_string()),
             "gb_core" => gb_core = Core::parse(value).filter(|c| c.runs(Platform::Gb)),
             "left_stick_dpad" => left_stick_dpad = flag(value),
+            "touch_shelf" => touch_shelf = flag(value),
             "lid_off_min" => lid_off_min = value.parse().ok().filter(|m| LID_OFF_MIN.contains(m)),
             "bezel_gba" => bezel_gba = Some(BezelPick::parse(value)),
             "bezel_gb" => bezel_gb = Some(BezelPick::parse(value)),
@@ -1055,6 +1061,7 @@ fn parse(text: &str) -> Option<SlotState> {
         nickname: nickname.unwrap_or_default(),
         gb_core: gb_core.unwrap_or(Core::Mgba),
         left_stick_dpad: left_stick_dpad.unwrap_or(fallback.left_stick_dpad),
+        touch_shelf: touch_shelf.unwrap_or(fallback.touch_shelf),
         lid_off_min,
         bezel_gba: bezel_gba.unwrap_or(fallback.bezel_gba),
         bezel_gb: bezel_gb.unwrap_or(fallback.bezel_gb),

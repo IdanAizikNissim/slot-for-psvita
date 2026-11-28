@@ -49,6 +49,10 @@ const OMEGA: f32 = 16.0;
 const PART: f32 = 130.0;
 
 const SLOTS: i32 = 3;
+/// How far ahead a throw of the shelf is projected, in seconds.
+const COAST_S: f32 = 0.18;
+/// How far a shelf of one cart gives under a finger, in carts.
+const DRAG_GIVE: f32 = 0.3;
 
 pub const REPEAT_DELAY_MS: Millis = 400;
 
@@ -80,6 +84,8 @@ pub struct Shelf {
     vel: f32,
     held: Option<(i32, Millis, usize)>,
     lead: f32,
+    /// A finger holds the shelf (grab): the spring waits.
+    grabbed: bool,
 }
 
 impl Shelf {
@@ -103,6 +109,7 @@ impl Shelf {
             vel: 0.0,
             held: None,
             lead: 0.0,
+            grabbed: false,
         }
     }
 
@@ -501,7 +508,84 @@ impl Shelf {
         c
     }
 
+    /// A finger lands on the shelf: it stops where it is, even mid-flight.
+    pub fn grab(&mut self) {
+        self.grabbed = true;
+        self.vel = 0.0;
+        self.held = None;
+    }
+
+    /// Whether the shelf is still sliding to its cart.
+    pub fn moving(&self) -> bool {
+        self.vel.abs() > 0.5 || (self.scroll - self.scroll_target()).abs() > 0.02
+    }
+
+    /// The finger moved `dx` canvas pixels: the carts follow it, and the
+    /// selection follows whichever cart is nearest the middle. A shelf of
+    /// one cart gives a little and springs back.
+    pub fn drag_by(&mut self, dx: f32) {
+        let u = self.scroll - self.placed();
+        let pitch = self.pitch(u.floor() as i32, u).max(1.0);
+        if self.carts.len() < 2 {
+            self.scroll = (self.scroll - 0.3 * dx / pitch)
+                .clamp(self.placed() - DRAG_GIVE, self.placed() + DRAG_GIVE);
+            return;
+        }
+        self.scroll -= dx / pitch;
+        while self.scroll - self.placed() > 0.5 {
+            self.step(1);
+        }
+        while self.scroll - self.placed() < -0.5 {
+            self.step(-1);
+        }
+    }
+
+    /// The finger lifts moving `px_per_s` canvas pixels a second: the shelf
+    /// coasts on by as many carts as that throw carries it.
+    pub fn let_go(&mut self, px_per_s: f32) {
+        self.grabbed = false;
+        let n = self.carts.len() as i32;
+        if n < 2 {
+            self.vel = 0.0;
+            return;
+        }
+        let u = self.scroll - self.placed();
+        let pitch = self.pitch(u.floor() as i32, u).max(1.0);
+        let v = -px_per_s / pitch;
+        let by = ((u + v * COAST_S).round() as i32).clamp(-n, n);
+        self.step(by);
+        self.vel = v;
+    }
+
+    /// Moves the selection `by` carts, as the d-pad does.
+    pub fn go_by(&mut self, by: i32) {
+        self.step(by);
+    }
+
+    /// The slot (0 the middle cart, -1 the one to its left, ...) of the cart
+    /// drawn under canvas point (x, y), the one nearest the middle when
+    /// carts overlap.
+    pub fn cart_under(&self, canvas: Canvas, x: f32, y: f32) -> Option<i32> {
+        let target = self.placed();
+        (-SLOTS..=SLOTS)
+            .filter(|&slot| {
+                let Some(i) = self.cart_at_offset(slot) else {
+                    return false;
+                };
+                let scale = shrink(target + slot as f32 - self.scroll);
+                let (cw, ch) = cart_box(self.carts[i].platform);
+                let (w, h) = (cw as f32 * scale, ch as f32 * scale);
+                let left = self.centre(canvas, slot) - w / 2.0;
+                let top = foot_y(canvas, ch as f32) - h;
+                x >= left && x < left + w && y >= top && y < top + h
+            })
+            .min_by_key(|slot| slot.abs())
+    }
+
     pub fn update(&mut self, dt: f32) {
+        if self.grabbed {
+            return;
+        }
         let target = self.scroll_target();
         let off = self.scroll - target;
         let pull = self.vel + OMEGA * off;

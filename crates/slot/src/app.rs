@@ -696,6 +696,12 @@ pub struct App {
     root: Option<PathBuf>,
     state: SlotState,
     left_stick: bool,
+    /// The panel is a touch screen (set_touch_screen): the shelf takes
+    /// gestures (touch).
+    touch_screen: bool,
+    shelf_touch: crate::shelf_touch::ShelfTouch,
+    /// How far the held cart is lifted on the way to Cart Studio (0 to 1).
+    touch_lift: f32,
     /// The OS owns the clock and its zone (adopt_system_zone), so the
     /// Date & Time page has nothing to set.
     system_clock: bool,
@@ -1000,6 +1006,9 @@ fn wallpaper_of_rack(rack: Rack, files: &[String]) -> Option<String> {
         })
 }
 
+/// How far, and how much larger, a cart held toward Cart Studio rises.
+const TOUCH_LIFT_PX: f32 = 18.0;
+const TOUCH_LIFT_GROW: f32 = 0.04;
 const PLACEHOLDER_BEZEL: [f32; 4] = [50.0 / 255.0, 205.0 / 255.0, 50.0 / 255.0, 1.0];
 
 pub(crate) fn shift_down(draws: &mut [Draw], dy: f32) {
@@ -1243,6 +1252,9 @@ impl App {
             root: None,
             state: SlotState::default(),
             left_stick: false,
+            touch_screen: false,
+            shelf_touch: Default::default(),
+            touch_lift: 0.0,
             system_clock: false,
             platform_hidden: Vec::new(),
             panel_bezels: false,
@@ -2755,6 +2767,9 @@ impl App {
         if !self.left_stick {
             hidden.push(QuickRow::LeftStick);
         }
+        if !self.touch_screen {
+            hidden.push(QuickRow::TouchShelf);
+        }
         if !self.has_states || self.link_active() {
             hidden.push(QuickRow::States);
         }
@@ -2927,6 +2942,7 @@ impl App {
             QuickRow::GbcShader => Some(shader_value(self.state.shader_gbc)),
             QuickRow::Rumble => Some(QuickValue::flag(self.state.rumble)),
             QuickRow::LeftStick => Some(QuickValue::flag(self.state.left_stick_dpad)),
+            QuickRow::TouchShelf => Some(QuickValue::flag(self.state.touch_shelf)),
             QuickRow::ResumeInsert => Some(QuickValue::flag(self.state.resume_insert)),
             QuickRow::ResumePowerOn => Some(QuickValue::flag(self.state.resume_power_on)),
             QuickRow::Rewind => Some(QuickValue::flag(self.state.rewind)),
@@ -3884,6 +3900,9 @@ impl App {
         }
         if !self.left_stick {
             hidden.push(QuickRow::LeftStick);
+        }
+        if !self.touch_screen {
+            hidden.push(QuickRow::TouchShelf);
         }
         if self.system_clock {
             hidden.push(QuickRow::DateTime);
@@ -5091,6 +5110,95 @@ impl App {
 
     pub fn set_left_stick(&mut self, present: bool) {
         self.left_stick = present;
+    }
+
+    /// For touch-screen platforms (the PS Vita): the shelf takes gestures
+    /// through `touch`, and Touch Shelf shows in Gameplay settings.
+    pub fn set_touch_screen(&mut self, present: bool) {
+        self.touch_screen = present;
+    }
+
+    /// Whether a touch now is a shelf gesture: the plain shelf, nothing open
+    /// over it, and Touch Shelf on.
+    pub fn touch_shelf_live(&self) -> bool {
+        self.touch_screen
+            && self.state.touch_shelf
+            && matches!(self.phase, Phase::Shelf)
+            && self.core_picker.is_none()
+            && self.studio.is_none()
+            && self.edit.is_none()
+            && self.game_menu.is_none()
+            && self.unwrap_scene.is_none()
+            && !self.delete_prompt
+            && !self.repair_prompt
+    }
+
+    /// This frame's touch on the screen, in canvas pixels (None: no finger).
+    /// On the shelf it drags, throws, taps, pushes, pulls and holds carts;
+    /// a tap on the slot opens the slot menu.
+    pub fn touch(&mut self, at: Option<[f32; 2]>) {
+        let gestures = match self.touch_shelf_live() {
+            true => {
+                let moving = self.shelf().moving();
+                let now = self.now();
+                self.shelf_touch.feed(at, now, moving)
+            }
+            false => self.shelf_touch.cancel(),
+        };
+        for gesture in gestures {
+            self.apply_touch(gesture);
+        }
+    }
+
+    fn apply_touch(&mut self, gesture: crate::shelf_touch::Gesture) {
+        use crate::shelf_touch::Gesture;
+        match gesture {
+            Gesture::Grab(_) => self.shelf_mut().grab(),
+            Gesture::Drag(dx) => self.shelf_mut().drag_by(dx),
+            Gesture::Fling(speed) => self.shelf_mut().let_go(speed),
+            Gesture::Lift(t) => self.touch_lift = t,
+            Gesture::Cancel => {
+                self.shelf_mut().let_go(0.0);
+                self.touch_lift = 0.0;
+            }
+            Gesture::Tap([x, y]) => {
+                self.shelf_mut().let_go(0.0);
+                let canvas = self.canvas();
+                let [bx, by, bw, bh] = slot_ui::slot_bar_rect(canvas);
+                if x >= bx && x < bx + bw && y >= by && y < by + bh {
+                    return self.apply(Action::QuickMenu);
+                }
+                match self.shelf().cart_under(canvas, x, y) {
+                    Some(0) => self.apply(Action::Insert),
+                    Some(by) => self.shelf_mut().go_by(by),
+                    None => {}
+                }
+            }
+            Gesture::Push => {
+                self.shelf_mut().let_go(0.0);
+                self.apply(Action::Insert);
+            }
+            Gesture::Pull => {
+                self.shelf_mut().let_go(0.0);
+                self.apply(Action::GbaDown(Btn::Start));
+            }
+            Gesture::Hold => {
+                self.touch_lift = 0.0;
+                self.shelf_mut().let_go(0.0);
+                self.apply(Action::SelectTap);
+            }
+        }
+    }
+
+    /// The slot (0 the middle cart) of the shelf cart under canvas point
+    /// (x, y), as a tap there would find it.
+    pub fn cart_under(&self, x: f32, y: f32) -> Option<i32> {
+        self.shelf().cart_under(self.canvas(), x, y)
+    }
+
+    /// How far the held cart is lifted (0 to 1), for drawing.
+    pub fn touch_lift(&self) -> f32 {
+        self.touch_lift
     }
 
     pub fn left_stick_dpad(&self) -> bool {
@@ -6752,6 +6860,7 @@ impl App {
             | QuickRow::GbPalette
             | QuickRow::Rumble
             | QuickRow::LeftStick
+            | QuickRow::TouchShelf
             | QuickRow::Theme
             | QuickRow::Recents
             | QuickRow::ShelfMode
@@ -7037,6 +7146,7 @@ impl App {
             }
             QuickRow::Rumble => s.rumble = !s.rumble,
             QuickRow::LeftStick => s.left_stick_dpad = !s.left_stick_dpad,
+            QuickRow::TouchShelf => s.touch_shelf = !s.touch_shelf,
             QuickRow::ResumeInsert => s.resume_insert = !s.resume_insert,
             QuickRow::ResumePowerOn => s.resume_power_on = !s.resume_power_on,
             QuickRow::Rewind => s.rewind = !s.rewind,
@@ -8696,6 +8806,23 @@ impl App {
                         } else if self.draw_leaving(out) || self.draw_pressing(out) {
                         } else if let Some(part) = self.ds_parted() {
                             self.shelf().draw_row_parted(self.canvas(), None, part, out);
+                            draw_empty_slot(self.canvas(), self.slot_faces, out);
+                        } else if self.touch_lift > 0.0 {
+                            // A finger holding the middle cart lifts it toward
+                            // Cart Studio.
+                            let held = self.shelf().index;
+                            let up = ease(self.touch_lift.min(1.0));
+                            self.shelf().draw_row_turned(
+                                self.canvas(),
+                                None,
+                                1.0,
+                                &|_| 0.0,
+                                &|i| match i == held {
+                                    true => (0.0, -TOUCH_LIFT_PX * up, 1.0 + TOUCH_LIFT_GROW * up),
+                                    false => (0.0, 0.0, 1.0),
+                                },
+                                out,
+                            );
                             draw_empty_slot(self.canvas(), self.slot_faces, out);
                         } else if !self.draw_unwrap(out) {
                             self.shelf().draw(

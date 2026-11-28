@@ -146,6 +146,8 @@ pub fn run(root: PathBuf) {
     frontend.app_mut().without_backlight();
     slot::boot_time::mark("frontend");
     frontend.set_left_stick(true);
+    // Swipe, tap, push and hold carts on the shelf (Touch Shelf).
+    frontend.app_mut().set_touch_screen(true);
     frontend.upload_boot_faces(&mut compositor);
     frontend.upload_bezel(&mut compositor, window);
     slot::boot_time::mark("bezel");
@@ -184,7 +186,9 @@ pub fn run(root: PathBuf) {
         }
 
         input.steer_with_stick(frontend.app().left_stick_dpad());
+        input.route_touch(frontend.app().touch_shelf_live());
         frontend.advance(&mut input);
+        frontend.app_mut().touch(input.shelf_touch());
         let advanced = Instant::now();
         if frontend.restarting() {
             frontend.restart();

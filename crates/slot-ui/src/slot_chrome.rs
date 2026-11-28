@@ -381,6 +381,16 @@ pub fn draw_plugged_slot(canvas: Canvas, plugged: Option<TexId>, alpha: f32, out
     }
 }
 
+/// Where a touch counts as a tap on the slot in the footer: the bay, with
+/// room around it for a fingertip. [x, y, w, h] in canvas pixels.
+pub fn slot_bar_rect(canvas: Canvas) -> [f32; 4] {
+    const FINGER: f32 = 40.0;
+    const ABOVE: f32 = 12.0;
+    let x = bay_x(canvas) - FINGER;
+    let y = band_y(canvas) - ABOVE;
+    [x, y, BAY_W + 2.0 * FINGER, canvas.h - y]
+}
+
 pub fn draw_empty_slot(canvas: Canvas, slot: Option<(TexId, TexId)>, out: &mut Vec<Draw>) {
     draw_slot_back(canvas, slot, 1.0, out);
     draw_slot_front(canvas, slot, 1.0, out);

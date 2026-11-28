@@ -110,7 +110,8 @@ fn screen_shows_the_palette_only_when_palettes_are_live() {
                 QuickRow::Overlay,
                 QuickRow::Scale,
                 QuickRow::Stretch,
-                QuickRow::LeftStick
+                QuickRow::LeftStick,
+                QuickRow::TouchShelf
             ][..],
             &empty
         ]
@@ -125,7 +126,8 @@ fn screen_shows_the_palette_only_when_palettes_are_live() {
                 QuickRow::Overlay,
                 QuickRow::Scale,
                 QuickRow::Stretch,
-                QuickRow::LeftStick
+                QuickRow::LeftStick,
+                QuickRow::TouchShelf
             ][..],
             &empty
         ]

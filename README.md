@@ -19,7 +19,7 @@ Upstream changes are kept small and opt-in, so this branch can follow slot.
 - **Cartridges first.** Your library is a shelf of cartridges with their real labels, downloaded with **Fetch Missing Art**, plus slot.'s insertion and ejection animations.
 - **Game Boy, Game Boy Color and Game Boy Advance.** Gambatte for GB/GBC; gpSP (with its ARM dynarec) and mGBA for GBA, chosen per game in the core picker.
 - **Pick up where you left off.** Battery saves, save states with thumbnails, a resume point per game, rewind and fast-forward.
-- **Built for the Vita screen.** The interface runs at the native 960×544, and GBA games are shown at a sharp 3×.
+- **Built for the Vita screen.** The interface runs at the native 960×544. Game Boy and Game Boy Color games sit in their console's shell, fitted to the screen; GBA games fill the screen's height or show at a sharp 3×, inside a drawn GBA frame.
 - **Copy games from your phone or computer.** **Tools → Gamebit** serves slot.'s web page over Wi-Fi: scan the QR code, then upload games, saves and art from a browser.
 - **RomM.** Pair with your [RomM](https://romm.app) server (5.4 or later) and send games to the Vita from it.
 - **Cheats.** In a game, tap the screen and choose **Cheats**: libretro-database's Game Genie, GameShark and Code Breaker codes for the game come built in. The ones you turn on stay on for that game.
@@ -51,7 +51,7 @@ The Vita has no Menu button and no L2/R2, so the touch surfaces stand in for the
 | **L** / **R** (on the shelf) | Previous / next shelf |
 | **START** (on the shelf) | Choose the core for a game |
 | **SELECT** (on the shelf) | Cart Studio |
-| Tap the **front screen** | slot. menu (on the shelf, tap the slot at the bottom; in a game: resume, states, settings, exit) |
+| Tap the **front screen** | slot. menu (on the shelf, tap the slot at the bottom; in a game: resume, states, achievements, cheats, settings, exit) |
 | Hold the **rear touchpad, left half** | Rewind |
 | Hold the **rear touchpad, right half** | Fast-forward |
 | **SELECT + R** / **SELECT + L** | Save state / load state |
@@ -75,7 +75,7 @@ RomM needs version 5.4 or later. If your server uses a self-signed certificate, 
 
 Cheats are found by the game's checksum (No-Intro dumps), else by its file name. Only the cheats the game's core can apply are listed: gpSP takes plain Code Breaker codes, so a game can list fewer cheats on gpSP than on mGBA. Your own cheats go in `ux0:data/slot/CustomCheats/<GB|GBC|GBA>/<game>.cht` (a RetroArch cheat file named like the ROM) and are listed first, as **My Cheats**; the ones turned on are kept in `Cheats/`. Not every game has cheats in libretro-database (Pokémon Blue for the USA and Europe has none).
 
-Not ported yet: link cable and wireless play, and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, slot.-managed Wi-Fi). The PlayStation TV is untested.
+Not ported yet: link cable and wireless play, and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, Bluetooth name, slot.-managed Wi-Fi). The Vita's own brightness setting is the brightest slot. goes; its **Brightness** only dims below it. The PlayStation TV is untested.
 
 RetroAchievements runs in softcore: the service lists slot. as an unknown emulator (the **Warning: Unknown Emulator** entry at the top of each list), so hardcore unlocks are not available. Your password is sent once when you sign in and never stored; slot. keeps the login token under `Saves/RetroAchievements/`, and `Config/retroachievements.toml` holds only your username. Game Boy Advance games on the card are prepared in the background (their sets and badges, for playing offline); Game Boy and Game Boy Color games are fetched the first time you play them.
 
@@ -85,6 +85,7 @@ Known issues:
 
 - gpSP crashed on a modified (scene) dump of Pokémon Emerald that mGBA runs fine; a clean dump has not been tried.
 - mGBA is the more accurate GBA core but runs close to the Vita's CPU limit. If a game stutters or crackles, try gpSP.
+- RetroAchievements: unlocking is covered by tests, but an achievement earned on a Vita has not been seen yet.
 
 ## Building
 
@@ -125,7 +126,9 @@ python3 platform/vita/scripts/vita.py shot shot.png  # needs udcd_uvc and USB, s
 - **Cores.** Each core is built as a static archive whose `retro_*` symbols are renamed (`gpsp_retro_run`, ...) so the three can be linked together. `dlopen`/`dlsym` stand-ins serve them to slot's unchanged libretro loader.
 - **gpSP's dynarec.** It gets a VM memory block from the frontend. Because slot opens a core on one thread and runs it on another, every gpSP entry point opens and closes the JIT domain on the calling thread.
 - **Graphics.** vitaGL is built with its shader cache, so slot's shaders compile once. Its memory pools are sized to what slot uses, leaving room for slot's threads.
-- **Storage.** The Vita's card is slow, so backgrounds rescaled to 960×544, cartridge faces and the wallpaper listing are cached (`Cache/art`) instead of being rebuilt or re-read every boot or frame.
+- **Storage.** The Vita's card is slow, so backgrounds rescaled to 960×544, cartridge faces and the wallpaper listing are cached (`Cache/art`) instead of being rebuilt or re-read every boot or frame. Files are read whole, never a byte at a time.
+- **RetroAchievements.** Each frame, the game's memory is copied into a short queue for a worker thread that runs rcheevos, and a second thread talks to RetroAchievements over HTTPS, so neither can slow the game. The Achievements page's rows are drawn on a worker as well.
+- **Sleep.** Files opened before the Vita sleeps stop working after it wakes, so slot.'s logs are reopened on resume.
 
 ## Credits & License
 

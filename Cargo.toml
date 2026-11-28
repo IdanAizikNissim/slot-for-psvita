@@ -42,3 +42,14 @@ webpki-roots = "1"
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+# PS Vita build (crates/slot-vita, driven by platform/vita/CMakeLists.txt).
+# A staticlib linked into a C++ eboot needs panic=abort.
+[profile.vita]
+inherits = "device"
+panic = "abort"
+
+# ring 0.17.14 (crates.io) has no armv7-sony-vita-newlibeabihf assembly; Vita
+# support (+NEON) landed upstream in March 2026 but is unreleased.
+[patch.crates-io]
+ring = { git = "https://github.com/briansmith/ring", rev = "a8dc60e0e1a1284416a6d0e30c34b774a3f94baa" }

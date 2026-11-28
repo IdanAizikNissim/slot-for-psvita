@@ -20,9 +20,9 @@ pub mod card_log;
 pub mod cart_faces;
 pub mod core;
 pub mod core_picker;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "vita")))]
 pub mod crash;
-#[cfg(not(unix))]
+#[cfg(not(all(unix, not(target_os = "vita"))))]
 pub mod crash {
     pub fn install() {}
 }

@@ -1,0 +1,19 @@
+[package]
+name = "slot-vita"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "PS Vita platform layer for slot: a staticlib linked into the VitaSDK eboot (platform/vita)."
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+slot = { path = "../slot", default-features = false }
+slot-gfx = { path = "../slot-gfx", default-features = false }
+slot-input = { path = "../slot-input" }
+slot-power = { path = "../slot-power" }
+slot-store = { path = "../slot-store" }
+slot-ui = { path = "../slot-ui" }

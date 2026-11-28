@@ -30,3 +30,7 @@
 .superpowers/
 /.task/
 /target-check
+
+# PS Vita build output (platform/vita)
+/build
+__pycache__/

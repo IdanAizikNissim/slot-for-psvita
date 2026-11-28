@@ -360,6 +360,11 @@ impl Session {
                 None => eprintln!("slot: link: a transport arrived with no core to run it"),
             }
         }
+        if let Some(emu) = &self.emu {
+            if let Some(codes) = self.app.take_cheats() {
+                emu.set_cheats(codes);
+            }
+        }
         let mut recoloured = false;
         if let Some(p) = self.app.take_gb_colors() {
             if let Some(emu) = &self.emu {
@@ -684,6 +689,7 @@ impl Session {
         emu.set_fixed_present(self.fixed_present);
         self.app.set_snapshot(Box::new(emu.snapshot()));
         self.emu = Some(emu);
+        self.app.start_cheats();
         self.launches += 1;
         self.sunlight_sent = None;
         true

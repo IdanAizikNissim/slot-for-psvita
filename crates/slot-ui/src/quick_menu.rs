@@ -147,10 +147,11 @@ pub enum QuickRow {
     Overlay,
     BatteryDisplay,
     System,
+    Cheats,
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 136 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 137 + cfg!(feature = "nds") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -289,6 +290,7 @@ impl QuickRow {
         QuickRow::Overlay,
         QuickRow::BatteryDisplay,
         QuickRow::System,
+        QuickRow::Cheats,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -464,7 +466,7 @@ impl QuickRow {
         QuickRow::ResumePowerOn,
     ];
 
-    pub const PLAY: [QuickRow; 9] = [
+    pub const PLAY: [QuickRow; 10] = [
         QuickRow::Resume,
         QuickRow::UndoSave,
         QuickRow::UndoLoad,
@@ -472,6 +474,7 @@ impl QuickRow {
         QuickRow::States,
         QuickRow::Screenshots,
         QuickRow::Guide,
+        QuickRow::Cheats,
         QuickRow::Settings,
         QuickRow::ExitGame,
     ];
@@ -582,6 +585,7 @@ impl QuickRow {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame => &QuickRow::PLAY,
             QuickRow::PlayScreen | QuickRow::PlayGameplay | QuickRow::PlayControls => {
@@ -728,6 +732,7 @@ impl QuickRow {
             QuickRow::States => "States",
             QuickRow::Screenshots => "Screenshots",
             QuickRow::Guide => "Guide",
+            QuickRow::Cheats => "Cheats",
             QuickRow::Settings => "Settings",
             QuickRow::ExitGame => "Exit Game",
             QuickRow::General => "Shelf",
@@ -842,6 +847,7 @@ impl QuickRow {
                 | QuickRow::States
                 | QuickRow::Screenshots
                 | QuickRow::Guide
+                | QuickRow::Cheats
                 | QuickRow::Settings
                 | QuickRow::ExitGame
                 | QuickRow::PlayScreen
@@ -1210,7 +1216,7 @@ const POINTER: [&str; 11] = [
 ];
 pub(crate) const POINTER_BLEED: u32 = 4;
 const GROUND_SCRIM: f32 = 0.65;
-const GAME_SCRIM: f32 = 0.8;
+pub(crate) const GAME_SCRIM: f32 = 0.8;
 pub(crate) const TYPE_DROP: f32 = 4.0;
 pub(crate) const LEGEND_Y: f32 = 427.0;
 pub(crate) const DIM_INK: [u8; 3] = [0x9a, 0x9a, 0xa4];

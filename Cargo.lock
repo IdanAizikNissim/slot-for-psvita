@@ -2284,6 +2284,7 @@ dependencies = [
  "rustls",
  "serde_json",
  "sha2",
+ "slot-cheats",
  "slot-gfx",
  "slot-input",
  "slot-power",
@@ -2296,6 +2297,15 @@ dependencies = [
  "webpki-roots",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "slot-cheats"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "slot-store",
+ "tempfile",
 ]
 
 [[package]]

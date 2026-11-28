@@ -137,7 +137,7 @@ fn open_named(
         if !path.exists() {
             continue;
         }
-        match LibretroCore::open_preset(path, &bios, &saves, init_options(core)) {
+        match LibretroCore::open_preset(path, &bios, &saves, &opening_options(core)) {
             Ok(mut opened) => {
                 apply_core_options(
                     &mut opened,
@@ -280,6 +280,31 @@ pub fn palette_options(which: Core, colors: GbColors) -> Vec<(&'static str, &'st
         (Core::Gambatte, GbColors::Auto) => vec![("gambatte_gb_colorization", "GBC")],
         _ => vec![("mgba_gb_colors", colors.core_name())],
     }
+}
+
+type CoreOption = (Core, &'static str, &'static str);
+
+static PLATFORM_OPTIONS: std::sync::OnceLock<&'static [CoreOption]> = std::sync::OnceLock::new();
+
+/// For platforms that want a core set up differently (the PS Vita turns on
+/// mGBA's idle-loop detection, which nearly halves its cost there): options
+/// given to `core` as it opens, after slot's own.
+pub fn set_platform_options(options: &'static [CoreOption]) {
+    let _ = PLATFORM_OPTIONS.set(options);
+}
+
+fn opening_options(core: Core) -> Vec<(&'static str, &'static str)> {
+    let platform = PLATFORM_OPTIONS.get().copied().unwrap_or_default();
+    init_options(core)
+        .iter()
+        .copied()
+        .chain(
+            platform
+                .iter()
+                .filter(|(which, ..)| *which == core)
+                .map(|&(_, key, value)| (key, value)),
+        )
+        .collect()
 }
 
 fn init_options(core: Core) -> &'static [(&'static str, &'static str)] {
@@ -479,6 +504,24 @@ mod tests {
         assert_eq!(
             mgba, gpsp,
             "the override stopped winning for one of the cores"
+        );
+    }
+}
+
+#[cfg(test)]
+mod platform_options {
+    use super::*;
+
+    #[test]
+    fn platform_options_follow_slots_own_for_their_core_only() {
+        set_platform_options(&[(Core::Mgba, "mgba_idle_optimization", "Detect and Remove")]);
+        assert_eq!(
+            opening_options(Core::Mgba),
+            vec![("mgba_idle_optimization", "Detect and Remove")]
+        );
+        assert_eq!(
+            opening_options(Core::Gambatte),
+            init_options(Core::Gambatte).to_vec()
         );
     }
 }

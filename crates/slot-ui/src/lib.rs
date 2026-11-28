@@ -19,6 +19,7 @@ mod edit_text;
 mod fit_bezel;
 mod footer;
 mod gba_frame;
+mod glyphs;
 mod guide;
 mod hud;
 mod icon;
@@ -95,6 +96,7 @@ pub use footer::{
     FOOTER_Y, KID_ICON_PX,
 };
 pub use gba_frame::{gba_frame, gba_frame_colour, GBA_INDIGO};
+pub use glyphs::{button_glyphs, use_button_glyphs, ButtonGlyphs};
 pub use guide::{
     cell, fitting_zoom, guide_help_face, mono_font, page_box, Guide, GuideGlyphs, GuideView,
     GUIDE_COLUMNS, GUIDE_HELP_HINT, GUIDE_HELP_TITLE, GUIDE_HINTS, GUIDE_ZOOMS, PAN_COLS,
@@ -163,7 +165,8 @@ pub use slot_chrome::{
 };
 pub use sticker::{
     draw_sticker, ds_head_rows, ds_sticker_face, ds_sticker_lines, head_rows, sticker_face,
-    sticker_lines, sticker_rect, sticker_rect_sized, StickerFields, COPYRIGHT, CREDITS, DC,
-    DS_CREDITS, DS_STICKER_H, DS_STICKER_W, HOME, ORIGIN, STICKER_H, STICKER_W,
+    sticker_lines, sticker_rect, sticker_rect_sized, sticker_without_maker, StickerFields,
+    COPYRIGHT, CREDITS, DC, DS_CREDITS, DS_STICKER_H, DS_STICKER_W, HOME, ORIGIN, STICKER_H,
+    STICKER_W,
 };
 pub use toast::{toast_box, toast_face, toast_face_text, toast_rect, Toast};

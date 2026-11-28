@@ -52,6 +52,9 @@ pub fn hint_row(legend: &[(&'static str, &'static str)]) -> Vec<Hint> {
 }
 
 pub fn cap_width(key: &str) -> u32 {
+    if crate::glyphs::is_symbol(key) {
+        return CAP;
+    }
     let Some(font) = text::label_font() else {
         return CAP;
     };
@@ -81,7 +84,8 @@ pub fn hint_coloured(key: &str, label: &str, ink: [u8; 3]) -> UndoFace {
     for _ in 0..cap_w * CAP {
         cap.extend_from_slice(&[INK[0], INK[1], INK[2], 255]);
     }
-    if let Some(font) = text::label_font() {
+    let symbol = crate::glyphs::draw_symbol(&mut cap, cap_w, CAP, key, CAP_INK);
+    if let Some(font) = text::label_font().filter(|_| !symbol) {
         let layout = text::fit(font, key, cap_w as f32, 1, KEY_PX, KEY_PX);
         text::draw_centred(&mut cap, cap_w, CAP, &layout, CAP_INK);
     }

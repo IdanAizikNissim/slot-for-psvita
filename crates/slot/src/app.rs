@@ -704,6 +704,10 @@ pub struct App {
     platform_hidden: Vec<QuickRow>,
     /// Bezels are fitted to the whole panel (fit_bezels_to_panel).
     panel_bezels: bool,
+    /// Link play exists on this platform (without_link_play).
+    link_play: bool,
+    /// Slot sets the backlight (without_backlight).
+    backlight: bool,
     controls: Controls,
     capture: Option<BindCapture>,
     plugged_face: Option<TexId>,
@@ -1242,6 +1246,8 @@ impl App {
             system_clock: false,
             platform_hidden: Vec::new(),
             panel_bezels: false,
+            link_play: true,
+            backlight: true,
             controls: Controls::default(),
             capture: None,
             plugged_face: None,
@@ -3166,6 +3172,14 @@ impl App {
         }
     }
 
+    /// For platforms whose backlight slot cannot set (the PS Vita, where the
+    /// system owns it): the system's brightness is the top of the scale and
+    /// slot's brightness control only dims below it.
+    pub fn without_backlight(&mut self) {
+        self.backlight = false;
+        self.state.brightness = BRIGHTNESS_MAX;
+    }
+
     /// Settings rows this platform has no use for (no lid, no rumble motor,
     /// Wi-Fi managed by the OS, ...), hidden from every menu.
     pub fn hide_for_platform(&mut self, rows: &[QuickRow]) {
@@ -3184,6 +3198,12 @@ impl App {
     /// them from `fitted_bezel_want`.
     pub fn fit_bezels_to_panel(&mut self) {
         self.panel_bezels = true;
+    }
+
+    /// For platforms without link play (the PS Vita has no link radio and no
+    /// netplay yet): SELECT + Menu says so instead of opening the link menu.
+    pub fn without_link_play(&mut self) {
+        self.link_play = false;
     }
 
     /// Whether bezels are fitted to this panel (fit_bezels_to_panel).
@@ -7268,6 +7288,17 @@ impl App {
     }
 
     fn step_brightness(&mut self, brighter: bool) {
+        if !self.backlight {
+            let dim = match brighter {
+                true => self.state.dim.saturating_sub(1),
+                false => up(self.state.dim, 1, DIM_MAX),
+            };
+            if dim != self.state.dim {
+                self.state.dim = dim;
+                self.persist_soon();
+            }
+            return;
+        }
         let s = &self.state;
         let dim = match brighter {
             true => s.dim.saturating_sub(1),
@@ -7377,7 +7408,11 @@ impl App {
     }
 
     pub fn brightness_level(&self) -> u8 {
-        DIM_MAX - self.state.dim.min(DIM_MAX) + self.state.brightness
+        let brightness = match self.backlight {
+            true => self.state.brightness,
+            false => BRIGHTNESS_MAX,
+        };
+        DIM_MAX - self.state.dim.min(DIM_MAX) + brightness
     }
 
     pub fn volume(&self) -> u8 {
@@ -11193,6 +11228,10 @@ impl App {
 
     fn open_game_menu(&mut self) {
         if self.game_menu.is_some() {
+            return;
+        }
+        if !self.link_play {
+            self.hud.toast(Toast::NoLink, self.now());
             return;
         }
         if self.link_active() {

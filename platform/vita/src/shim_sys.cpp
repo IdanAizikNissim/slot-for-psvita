@@ -76,6 +76,10 @@ extern "C" void svs_power_start(void) {
 		svs_log("power: could not start the callback thread");
 }
 
+extern "C" int svs_arm_clock(void) {
+	return scePowerGetArmClockFrequency();
+}
+
 extern "C" uint32_t svs_take_power_events(void) {
 	return power_events.exchange(0);
 }

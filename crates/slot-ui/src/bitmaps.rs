@@ -432,7 +432,46 @@ const BUTTON_LEGEND_PNG: [&[u8]; 11] = [
     include_bytes!("../../../assets/buttonlegend_round_menu.png"),
 ];
 
+/// The PlayStation face buttons (crate::glyphs), made from upstream's round
+/// badge by platform/vita/tools/ps_badges.py: circle, cross, triangle,
+/// square, and a tap for the menu.
+const PS_LEGEND_PNG: [&[u8]; 5] = [
+    include_bytes!("../../../assets/buttonlegend_round_circle.png"),
+    include_bytes!("../../../assets/buttonlegend_round_cross.png"),
+    include_bytes!("../../../assets/buttonlegend_round_triangle.png"),
+    include_bytes!("../../../assets/buttonlegend_round_square.png"),
+    include_bytes!("../../../assets/buttonlegend_round_tap.png"),
+];
+
+fn ps_legend(which: ButtonLegend) -> Option<usize> {
+    match which {
+        ButtonLegend::A => Some(0),
+        ButtonLegend::B => Some(1),
+        ButtonLegend::X => Some(2),
+        ButtonLegend::Y => Some(3),
+        ButtonLegend::Menu => Some(4),
+        _ => None,
+    }
+}
+
+fn decode_legends(pngs: &[&[u8]]) -> Vec<(Vec<u8>, u32, u32)> {
+    pngs.iter()
+        .map(|bytes| {
+            let (mut rgba, w, h) = decode_png_bytes(bytes).expect("a button legend decodes");
+            bleed(&mut rgba, w, h);
+            (rgba, w, h)
+        })
+        .collect()
+}
+
 pub(crate) fn button_legend(which: ButtonLegend) -> (&'static [u8], u32, u32) {
+    static PS: OnceLock<Vec<(Vec<u8>, u32, u32)>> = OnceLock::new();
+    if crate::glyphs::button_glyphs() == crate::glyphs::ButtonGlyphs::PlayStation {
+        if let Some(at) = ps_legend(which) {
+            let (rgba, w, h) = &PS.get_or_init(|| decode_legends(&PS_LEGEND_PNG))[at];
+            return (rgba, *w, *h);
+        }
+    }
     static ALL: OnceLock<Vec<(Vec<u8>, u32, u32)>> = OnceLock::new();
     let all = ALL.get_or_init(|| {
         BUTTON_LEGEND_PNG

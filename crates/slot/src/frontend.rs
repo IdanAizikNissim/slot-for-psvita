@@ -41,6 +41,8 @@ const ALERT_INK: [u8; 3] = [0xf0, 0xb4, 0x3c];
 pub struct Frontend {
     session: Session,
     write_gaps: Option<(Instant, Vec<f32>)>,
+    /// SLOT_TRACE: frames, then time in prepare, the draw list and end_frame.
+    render_trace: (u32, Duration, Duration, Duration),
     grounds: Option<(TexId, Option<TexId>, (u32, u32))>,
     start: Instant,
     last: Instant,
@@ -629,6 +631,7 @@ impl Frontend {
         Frontend {
             session,
             write_gaps: None,
+            render_trace: Default::default(),
             start: now,
             last: now,
             draws: Vec::new(),
@@ -1133,8 +1136,31 @@ impl Frontend {
     pub fn render(&mut self, compositor: &mut Compositor, window: (u32, u32)) {
         self.session.app_mut().set_panel(window);
         compositor.fit(window);
-        self.compose(compositor);
+        let began = Instant::now();
+        let drawn = self.prepare(compositor);
+        let prepared = Instant::now();
+        if drawn {
+            self.draw_screen_list(compositor, Screen::Top);
+        }
+        let listed = Instant::now();
         compositor.end_frame(window);
+        if crate::session::trace() {
+            let t = &mut self.render_trace;
+            t.0 += 1;
+            t.1 += prepared - began;
+            t.2 += listed - prepared;
+            t.3 += listed.elapsed();
+            if t.0 == 600 {
+                let ms = |d: Duration| d.as_secs_f32() * 1000.0 / 600.0;
+                eprintln!(
+                    "slot: render: prepare {:.2} ms, draw list {:.2} ms, end frame {:.2} ms",
+                    ms(t.1),
+                    ms(t.2),
+                    ms(t.3)
+                );
+                *t = Default::default();
+            }
+        }
         self.time_write();
     }
 

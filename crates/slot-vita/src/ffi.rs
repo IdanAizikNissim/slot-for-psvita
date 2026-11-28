@@ -48,6 +48,7 @@ extern "C" {
     pub fn svs_power_online() -> c_int;
     pub fn svs_take_power_events() -> u32;
     pub fn svs_keep_awake();
+    pub fn svs_arm_clock() -> c_int;
     pub fn svs_exit() -> !;
     pub fn svs_relaunch() -> !;
     pub fn svs_unix_time() -> i64;

@@ -53,7 +53,7 @@ fn mark_static_cores(root: &Path) {
 /// Settings with nothing behind them on a Vita: the OS manages Wi-Fi (joined
 /// in its Settings, read by wifi.rs), there is no lid, rumble motor or OTA
 /// image, and the Wi-Fi file server is not ported yet.
-const VITA_HIDDEN: [QuickRow; 7] = [
+const VITA_HIDDEN: [QuickRow; 8] = [
     QuickRow::Wifi,
     QuickRow::WifiPower,
     QuickRow::Networks,
@@ -61,6 +61,8 @@ const VITA_HIDDEN: [QuickRow; 7] = [
     QuickRow::CheckUpdates,
     QuickRow::Server,
     QuickRow::Rumble,
+    // The nickname is for Bluetooth link invites.
+    QuickRow::Nickname,
 ];
 
 /// The Vita keeps its own clock and time zone (Settings > Date & Time), so
@@ -85,8 +87,22 @@ pub fn run(root: PathBuf) {
     // Backgrounds and wallpapers rescaled to 960x544 are kept on the card;
     // see slot_ui::cache_scaled_art_in.
     slot_ui::cache_scaled_art_in(root.join("Cache").join("art"));
-    // The wallpaper folder is listed every frame; keep that off the card.
+    // The Vita's face buttons carry circle, cross, triangle and square.
+    slot_ui::use_button_glyphs(slot_ui::ButtonGlyphs::PlayStation);
+    // Not an ANBERNIC: the About sticker shows "PS VITA" alone.
+    slot_ui::sticker_without_maker();
+    // The wallpaper and bezel folders are listed every frame; keep that off
+    // the card.
     slot::wallpaper::list_lazily();
+    slot::bezel::list_lazily();
+    // mGBA runs GBA games at about half speed here as built; idle-loop
+    // detection and fewer rewind snapshots bring it close to full speed.
+    slot::core::set_platform_options(&[(
+        slot_store::Core::Mgba,
+        "mgba_idle_optimization",
+        "Detect and Remove",
+    )]);
+    slot::emu::set_slow_snapshot(std::time::Duration::from_millis(4));
     mark_static_cores(&root);
     let _ = std::thread::Builder::new()
         .name("slot-fonts".into())
@@ -123,6 +139,11 @@ pub fn run(root: PathBuf) {
     // No upstream bezel art fits 960x544: black bars, and bezels (a
     // generated frame for GBA) fitted around the picture.
     frontend.app_mut().fit_bezels_to_panel();
+    // No link radio, and netplay is not ported: SELECT + Menu says so.
+    frontend.app_mut().without_link_play();
+    // Safe homebrew cannot set the backlight (SceAVConfig and the registry
+    // refuse it): the system's brightness is the top, slot only dims below.
+    frontend.app_mut().without_backlight();
     slot::boot_time::mark("frontend");
     frontend.set_left_stick(true);
     frontend.upload_boot_faces(&mut compositor);
@@ -144,6 +165,8 @@ pub fn run(root: PathBuf) {
     let mut awake_at = Instant::now();
     let (mut frames, mut missed) = (0u32, 0u32);
     let mut work_sum = Duration::ZERO;
+    // Advance, waiting on the emulator, render and swap, summed per report.
+    let mut parts = [Duration::ZERO; 4];
     let mut slow_logged = 0u32;
     ffi::log("rust: entering main loop");
     loop {
@@ -209,14 +232,24 @@ pub fn run(root: PathBuf) {
         missed += u32::from(pacer.swapped(work, swap_took > Duration::from_millis(1)));
         frames += 1;
         work_sum += work;
+        parts[0] += advanced - began;
+        parts[1] += rendering - stepping;
+        parts[2] += swap - rendering;
+        parts[3] += swap_took;
         if frames == REPORT_EVERY {
             ffi::log(&format!(
-                "rust: pace: {REPORT_EVERY} frames, {missed} missed, work avg {:.1} ms (window max {:.1} ms), period {:.2} ms",
+                "rust: pace: {REPORT_EVERY} frames, {missed} missed, work avg {:.1} ms (window max {:.1} ms), period {:.2} ms, cpu {} MHz; avg advance {:.1}, emulator {:.1}, render {:.1}, swap {:.1} ms",
                 (work_sum / REPORT_EVERY).as_secs_f64() * 1e3,
                 pacer.work().as_secs_f64() * 1e3,
                 pacer.period().as_secs_f64() * 1e3,
+                unsafe { ffi::svs_arm_clock() },
+                (parts[0] / REPORT_EVERY).as_secs_f64() * 1e3,
+                (parts[1] / REPORT_EVERY).as_secs_f64() * 1e3,
+                (parts[2] / REPORT_EVERY).as_secs_f64() * 1e3,
+                (parts[3] / REPORT_EVERY).as_secs_f64() * 1e3,
             ));
             (frames, missed, work_sum) = (0, 0, Duration::ZERO);
+            parts = [Duration::ZERO; 4];
             unsafe { ffi::svs_gl_mem_report() };
             let w = frontend.app().wifi();
             ffi::log(&format!(

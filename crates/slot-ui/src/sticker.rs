@@ -693,18 +693,29 @@ fn model_line(model: &str) -> Option<(Vec<(f32, &'static str)>, f32)> {
     (!glyphs.is_empty()).then_some((glyphs, x))
 }
 
+static WITHOUT_MAKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For devices slot was not made for (the PS Vita): the About sticker shows
+/// the model name alone, without the ANBERNIC wordmark in front of it.
+pub fn sticker_without_maker() {
+    WITHOUT_MAKER.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn wordmark_svg(model: &str) -> String {
     let (glyphs, advance) = model_line(model)
         .or_else(|| model_line(DEFAULT_MODEL))
         .unwrap_or_default();
-    let w = 2.0 * LOCKUP_PAD + MODEL_X + advance;
+    let maker = !WITHOUT_MAKER.load(std::sync::atomic::Ordering::Relaxed);
+    let model_x = if maker { MODEL_X } else { 0.0 };
+    let w = 2.0 * LOCKUP_PAD + model_x + advance;
     let paths: String = ANBERNIC_PATHS
         .lines()
+        .filter(|_| maker)
         .map(|d| format!("<path d=\"{d}\"/>"))
         .chain(glyphs.iter().map(|(x, d)| {
             format!(
                 "<path transform=\"translate({:.4} 0)\" d=\"{d}\"/>",
-                MODEL_X + x
+                model_x + x
             )
         }))
         .collect();

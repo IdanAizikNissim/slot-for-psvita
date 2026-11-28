@@ -154,6 +154,8 @@ int main(int, char **) {
 	// own wpa config exists or SLOT_WIFI says the host manages Wi-Fi
 	// (update::host_wifi). The Vita OS does, so art fetching is allowed.
 	setenv("SLOT_WIFI", "1", 1);
+	// The About sticker and RomM name the device after this.
+	setenv("BASEOS_MODEL", "PS Vita", 1);
 
 	int code = slot_vita_main(ROOT);
 

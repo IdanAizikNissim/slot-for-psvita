@@ -27,6 +27,19 @@ const FAST_TARGET: Duration = Duration::from_micros(14_000);
 const COST_BLEND: u32 = 4;
 
 const SNAPSHOT_EVERY: u32 = 2;
+/// How far apart rewind snapshots go for a core whose snapshots are slow
+/// (set_slow_snapshot).
+const SLOW_SNAPSHOT_EVERY: u32 = 4;
+
+static SLOW_SNAPSHOT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+
+/// For platforms where a core's save state is costly to take (mGBA takes
+/// about 9 ms on the PS Vita, every second frame): once one takes longer
+/// than `over`, that game's rewind snapshots are taken half as often. Rewind
+/// then steps back further a frame, so it runs faster for that game.
+pub fn set_slow_snapshot(over: Duration) {
+    let _ = SLOW_SNAPSHOT.set(over);
+}
 
 const STALL: Duration = Duration::from_millis(25);
 
@@ -640,6 +653,16 @@ impl Worker {
         let mut gated = (false, false);
         let rewind = RewindThread::spawn(REWIND_BYTES);
         let mut since_snapshot = 0;
+        let mut snapshot_every = SNAPSHOT_EVERY;
+        // SLOT_TRACE: frames, core time and its worst, snapshot time.
+        let mut pace_trace = (
+            0u32,
+            Duration::ZERO,
+            Duration::ZERO,
+            Duration::ZERO,
+            0u32,
+            Instant::now(),
+        );
         let mut cost = FrameCost::seed();
         let mut post_cost = PRESENT - FAST_TARGET;
         let mut fast_span: Option<(Instant, Duration)> = None;
@@ -887,14 +910,50 @@ impl Worker {
                 {
                     since_snapshot = 0;
                 }
-                if since_snapshot >= SNAPSHOT_EVERY {
+                if speed == Speed::Normal && crate::session::trace() {
+                    pace_trace.0 += 1;
+                    pace_trace.4 += ran;
+                    pace_trace.1 += core_time;
+                    pace_trace.2 = pace_trace.2.max(core_time);
+                }
+                if since_snapshot >= snapshot_every {
                     since_snapshot = 0;
-                    if let Ok(state) = core.serialize() {
+                    let snapping = Instant::now();
+                    let state = core.serialize();
+                    let took = snapping.elapsed();
+                    if SLOW_SNAPSHOT.get().is_some_and(|over| took > *over) {
+                        snapshot_every = SLOW_SNAPSHOT_EVERY;
+                    }
+                    if crate::session::trace() {
+                        pace_trace.3 += took;
+                    }
+                    if let Ok(state) = state {
                         rewind.push(state);
                         self.shared
                             .rewind_fill
                             .store(rewind.fill(), Ordering::Relaxed);
                     }
+                }
+
+                if pace_trace.0 >= 300 {
+                    let (n, frames) = (pace_trace.0 as f32, pace_trace.4.max(1) as f32);
+                    let secs = pace_trace.5.elapsed().as_secs_f32();
+                    eprintln!(
+                        "slot: pace: {:.1} emulated fps, {:.1} presents/s; {:.2} ms core a frame (worst present {:.1}), {:.2} ms snapshots a present",
+                        frames / secs,
+                        n / secs,
+                        pace_trace.1.as_secs_f32() * 1000.0 / frames,
+                        pace_trace.2.as_secs_f32() * 1000.0,
+                        pace_trace.3.as_secs_f32() * 1000.0 / n,
+                    );
+                    pace_trace = (
+                        0,
+                        Duration::ZERO,
+                        Duration::ZERO,
+                        Duration::ZERO,
+                        0,
+                        Instant::now(),
+                    );
                 }
 
                 let audio = core.take_audio();

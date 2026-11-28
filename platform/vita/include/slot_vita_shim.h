@@ -87,6 +87,9 @@ int svs_power_online(void);
 #define SVS_POWER_RESUMED    0x2u
 uint32_t svs_take_power_events(void);
 
+/* The CPU clock in MHz. */
+int svs_arm_clock(void);
+
 /* Keeps the system from auto-suspending / dimming (call ~once a second). */
 void svs_keep_awake(void);
 

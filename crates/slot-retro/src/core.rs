@@ -90,6 +90,21 @@ pub trait RetroCore: Send {
         self.run_frame(p1);
     }
     fn set_option(&mut self, _key: &str, _value: &str) {}
+    /// RetroAchievements: copies the memory RetroAchievements reads for
+    /// `console` (GB 4, GBA 5, GBC 6) into `ram`, returning how much of it
+    /// is real (never a missing region read as zeros). GBA: IWRAM, EWRAM
+    /// and cart SRAM in that order (0x58000 bytes), with the three regions'
+    /// valid byte counts. Game Boy: the CPU's address space up to 0x17000,
+    /// with `coverage` marking the mapped bytes; the count is in [0].
+    /// Called on the emulator thread between frames.
+    fn achievement_memory_for_console(
+        &self,
+        _ram: &mut [u8],
+        _coverage: &mut [u8],
+        _console: u32,
+    ) -> [usize; 3] {
+        [0; 3]
+    }
     /// The cheats to play with, replacing any before: each a code as the
     /// cheat files give it ("+" between the lines of a multi-line code).
     /// None turns every cheat off.

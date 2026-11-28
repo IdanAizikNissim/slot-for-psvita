@@ -4,16 +4,19 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/io/stat.h>
 #include <psp2/power.h>
 #include <psp2/apputil.h>
 #include <psp2/sysmodule.h>
 #include <vitaGL.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "slot_vita_shim.h"
@@ -75,15 +78,63 @@ static void make_dirs() {
 // dup2, so the link wraps write() (-Wl,--wrap=write in CMakeLists.txt) and
 // fd 2 lands in `Logs/slot.log`, readable over FTP like on the H700.
 static int stderr_log = -1;
+// Held across each fd-2 write and the swap in svs_stderr_reopen, so no write
+// can land on a closed (and maybe reused) descriptor.
+static SceUID stderr_lock = -1;
+
+static void lock_stderr() {
+	if (stderr_lock >= 0)
+		sceKernelLockMutex(stderr_lock, 1, nullptr);
+}
+
+static void unlock_stderr() {
+	if (stderr_lock >= 0)
+		sceKernelUnlockMutex(stderr_lock, 1);
+}
+
+static void slot_log_path(char *path, size_t size) {
+	snprintf(path, size, "%s/Logs/slot.log", ROOT);
+}
 
 extern "C" ssize_t __real_write(int fd, const void *buf, size_t n);
 extern "C" ssize_t __wrap_write(int fd, const void *buf, size_t n) {
-	return __real_write(fd == 2 && stderr_log >= 0 ? stderr_log : fd, buf, n);
+	if (fd != 2 || stderr_log < 0)
+		return __real_write(fd, buf, n);
+	lock_stderr();
+	ssize_t wrote = __real_write(stderr_log, buf, n);
+	int error = errno;
+	unlock_stderr();
+	if (wrote <= 0 && n > 0) {
+		// eprintln! panics when stderr fails; say why on the network log.
+		char msg[96];
+		snprintf(msg, sizeof msg, "main: stderr write of %u bytes returned %d, errno %d, thread 0x%x",
+		         (unsigned)n, (int)wrote, error, sceKernelGetThreadId());
+		svs_log(msg);
+	}
+	errno = error;
+	return wrote;
+}
+
+extern "C" int svs_stderr_reopen(void) {
+	char path[128];
+	slot_log_path(path, sizeof path);
+	lock_stderr();
+	struct stat st;
+	int probe = stderr_log < 0 || fstat(stderr_log, &st) == 0 ? 0 : -errno;
+	int fresh = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+	if (fresh >= 0) {
+		if (stderr_log >= 0)
+			close(stderr_log);
+		stderr_log = fresh;
+	}
+	unlock_stderr();
+	return probe;
 }
 
 static void redirect_stderr() {
 	char path[128];
-	snprintf(path, sizeof path, "%s/Logs/slot.log", ROOT);
+	slot_log_path(path, sizeof path);
+	stderr_lock = sceKernelCreateMutex("svs_stderr", 0, 0, nullptr);
 	stderr_log = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 	char msg[96];
 	snprintf(msg, sizeof msg, "main: stderr -> Logs/slot.log (fd %d)", stderr_log);

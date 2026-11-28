@@ -47,6 +47,7 @@ extern "C" {
     pub fn svs_battery_charging() -> c_int;
     pub fn svs_power_online() -> c_int;
     pub fn svs_take_power_events() -> u32;
+    pub fn svs_logs_resumed();
     pub fn svs_keep_awake();
     pub fn svs_arm_clock() -> c_int;
     pub fn svs_exit() -> !;

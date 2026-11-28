@@ -10,6 +10,8 @@ default = ["host"]
 host = ["dep:winit", "dep:cpal", "dep:gilrs", "slot-gfx/host"]
 device = ["slot-gfx/device"]
 romm = []
+# RetroAchievements (slot-achievements: rcheevos, HTTPS).
+achievements = ["dep:slot-achievements"]
 # Game menu > Cheats, with libretro-database's cheat packs (slot-cheats).
 cheats = ["slot-cheats/packs"]
 nds = ["slot-store/nds", "slot-ui/nds"]
@@ -20,6 +22,7 @@ slot-input = { path = "../slot-input" }
 slot-power = { path = "../slot-power" }
 slot-retro = { path = "../slot-retro" }
 slot-cheats = { path = "../slot-cheats", default-features = false }
+slot-achievements = { path = "../slot-achievements", optional = true }
 slot-store = { path = "../slot-store" }
 slot-ui = { path = "../slot-ui" }
 winit = { workspace = true, optional = true }

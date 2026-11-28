@@ -26,6 +26,10 @@ int slot_vita_main(const char *root);
 /* Appends one line to <root>/Logs/vita.log and mirrors it to sceClibPrintf
  * (visible with NetLoggingMgr/PrincessLog). */
 void svs_log(const char *line);
+/* After a resume: files opened before a suspend can stop taking writes on
+ * some cards, so both logs (vita.log and the stderr slot.log) are reopened
+ * for appending, and a line says whether the old handles still worked. */
+void svs_logs_resumed(void);
 
 /* ---- Graphics (vitaGL) --------------------------------------------------- */
 

@@ -56,7 +56,12 @@ pub struct Keyboard {
     symbols: bool,
     help: bool,
     aim: Option<f32>,
+    /// A password: the field shows a dot for each character.
+    secret: bool,
 }
+
+/// What a secret field shows for each character.
+pub const SECRET_DOT: char = '\u{2022}';
 
 use Cap::{Char as C, Special as S};
 use Special::*;
@@ -153,6 +158,25 @@ impl Keyboard {
             symbols: false,
             help: false,
             aim: None,
+            secret: false,
+        }
+    }
+
+    /// The field shows dots instead of what is typed (a password).
+    pub fn secret(mut self) -> Keyboard {
+        self.secret = true;
+        self
+    }
+
+    pub fn is_secret(&self) -> bool {
+        self.secret
+    }
+
+    /// What the field shows: the text, or a dot for each character.
+    pub fn shown_text(&self) -> String {
+        match self.secret {
+            true => std::iter::repeat_n(SECRET_DOT, self.text.len()).collect(),
+            false => self.text(),
         }
     }
 
@@ -520,7 +544,7 @@ fn line_face(line: &str, px: f32, h: u32, ink: [u8; 3]) -> (UndoFace, f32) {
 }
 
 pub fn keyboard_text_face(kb: &Keyboard) -> (UndoFace, Vec<f32>) {
-    let typed = kb.text();
+    let typed = kb.shown_text();
     let (face, lead) = line_face(&typed, FIELD_PX, FIELD_H, MENU_INK);
     let Some(font) = text::label_font() else {
         return (face, vec![0.0]);

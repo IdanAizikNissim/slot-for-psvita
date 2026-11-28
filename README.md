@@ -23,6 +23,7 @@ Upstream changes are kept small and opt-in, so this branch can follow slot.
 - **Copy games from your phone or computer.** **Tools → Gamebit** serves slot.'s web page over Wi-Fi: scan the QR code, then upload games, saves and art from a browser.
 - **RomM.** Pair with your [RomM](https://romm.app) server (5.4 or later) and send games to the Vita from it.
 - **Cheats.** In a game, tap the screen and choose **Cheats**: libretro-database's Game Genie, GameShark and Code Breaker codes for the game come built in. The ones you turn on stay on for that game.
+- **RetroAchievements.** Sign in under **Tools → RetroAchievements** with the on-screen keyboard. Unlocks slide in as banners, the game menu lists the game's achievements with their badges, and unlocks earned without Wi-Fi are sent later (a small icon by the shelf clock shows while they go).
 - **Uses the Vita's own settings.** The clock and time zone come from the system (in-game clocks such as Pokémon's follow it), and Wi-Fi is the connection you set up in the Vita's Settings.
 - **Quick to start.** About four seconds to the shelf once its caches are warm.
 
@@ -68,13 +69,15 @@ The shelf also follows your finger:
 
 ## Status
 
-Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, the shelf's touch gestures, Gamebit (browsing, uploading, renaming and deleting files from a computer), RomM 5.4 (pairing over HTTP and over HTTPS with a self-signed certificate, receiving games sent from RomM, and disconnecting), and cheats on all three cores (Gambatte and mGBA for Game Boy, mGBA and gpSP for Game Boy Advance, including a Code Breaker master code on gpSP).
+Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, the shelf's touch gestures, Gamebit (browsing, uploading, renaming and deleting files from a computer), RomM 5.4 (pairing over HTTP and over HTTPS with a self-signed certificate, receiving games sent from RomM, and disconnecting), cheats on all three cores (Gambatte and mGBA for Game Boy, mGBA and gpSP for Game Boy Advance, including a Code Breaker master code on gpSP), and RetroAchievements (signing in, sets and badges prepared for the library, the start banner, the Achievements page, and tracking Game Boy and Game Boy Color games across relaunches and sleep).
 
 RomM needs version 5.4 or later. If your server uses a self-signed certificate, turn on **Accept Self-Signed** before pairing; otherwise slot. reports that it can't reach the server. Games sent from RomM arrive as wrapped carts on their system's shelf, and slot. only fetches them when no game is running.
 
 Cheats are found by the game's checksum (No-Intro dumps), else by its file name. Only the cheats the game's core can apply are listed: gpSP takes plain Code Breaker codes, so a game can list fewer cheats on gpSP than on mGBA. Your own cheats go in `ux0:data/slot/CustomCheats/<GB|GBC|GBA>/<game>.cht` (a RetroArch cheat file named like the ROM) and are listed first, as **My Cheats**; the ones turned on are kept in `Cheats/`. Not every game has cheats in libretro-database (Pokémon Blue for the USA and Europe has none).
 
 Not ported yet: link cable and wireless play, and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, slot.-managed Wi-Fi). The PlayStation TV is untested.
+
+RetroAchievements runs in softcore: the service lists slot. as an unknown emulator (the **Warning: Unknown Emulator** entry at the top of each list), so hardcore unlocks are not available. Your password is sent once when you sign in and never stored; slot. keeps the login token under `Saves/RetroAchievements/`, and `Config/retroachievements.toml` holds only your username. Game Boy Advance games on the card are prepared in the background (their sets and badges, for playing offline); Game Boy and Game Boy Color games are fetched the first time you play them.
 
 While Gamebit is open, a game is running or RomM pairing waits on your phone, slot. keeps the Vita from going to sleep. On the shelf and in menus, the Vita's own Power Save settings apply.
 
@@ -126,7 +129,7 @@ python3 platform/vita/scripts/vita.py shot shot.png  # needs udcd_uvc and USB, s
 
 ## Credits & License
 
-Thanks to **[Brandon Kowalski](https://github.com/BrandonKowalski/slot)**, creator of the original [slot.](https://slot-cfw.fyi/), **[Markus](https://github.com/MarkusMaribu)** for its artwork, and **[Baggio94](https://github.com/Baggio94/slot-for-android)** for the Android port that showed slot. can travel. The port builds on [VitaSDK](https://vitasdk.org), [vitaGL](https://github.com/Rinnegatamante/vitaGL) and [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) by Rinnegatamante, the [mGBA](https://github.com/libretro/mgba), [gpSP](https://github.com/libretro/gpsp) and [Gambatte](https://github.com/libretro/gambatte-libretro) cores, the cheat codes of [libretro-database](https://github.com/libretro/libretro-database) (CC BY-SA 4.0, packed with the Android port's tool), and on [vitacompanion](https://github.com/devnoname120/vitacompanion) and [udcd_uvc](https://github.com/xerpi/vita-udcd-uvc) for development.
+Thanks to **[Brandon Kowalski](https://github.com/BrandonKowalski/slot)**, creator of the original [slot.](https://slot-cfw.fyi/), **[Markus](https://github.com/MarkusMaribu)** for its artwork, and **[Baggio94](https://github.com/Baggio94/slot-for-android)** for the Android port that showed slot. can travel. The port builds on [VitaSDK](https://vitasdk.org), [vitaGL](https://github.com/Rinnegatamante/vitaGL) and [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) by Rinnegatamante, the [mGBA](https://github.com/libretro/mgba), [gpSP](https://github.com/libretro/gpsp) and [Gambatte](https://github.com/libretro/gambatte-libretro) cores, the cheat codes of [libretro-database](https://github.com/libretro/libretro-database) (CC BY-SA 4.0, packed with the Android port's tool), [rcheevos](https://github.com/RetroAchievements/rcheevos) (MIT) for evaluating [RetroAchievements](https://retroachievements.org) with the Android port's achievements service, and on [vitacompanion](https://github.com/devnoname120/vitacompanion) and [udcd_uvc](https://github.com/xerpi/vita-udcd-uvc) for development.
 
 Like upstream slot., this port was written with Claude.
 

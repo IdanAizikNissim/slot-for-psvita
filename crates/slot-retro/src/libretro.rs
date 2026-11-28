@@ -38,6 +38,8 @@ struct Host {
     options: std::collections::HashMap<String, std::ffi::CString>,
     options_dirty: bool,
     declared: std::collections::HashMap<String, Vec<String>>,
+    /// The core's memory map, for RetroAchievements.
+    memory: Vec<MemoryDescriptor>,
 }
 
 thread_local! {
@@ -75,6 +77,23 @@ unsafe extern "C" fn set_rumble_state(port: c_uint, effect: c_uint, strength: u1
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
     match cmd {
+        SET_MEMORY_MAPS => {
+            if data.is_null() {
+                return false;
+            }
+            let map = &*(data as *const MemoryMap);
+            if map.num_descriptors > 1024 || (map.num_descriptors != 0 && map.descriptors.is_null())
+            {
+                return false;
+            }
+            with_host(|h| {
+                h.memory = match map.num_descriptors {
+                    0 => Vec::new(),
+                    n => std::slice::from_raw_parts(map.descriptors, n as usize).to_vec(),
+                };
+            })
+            .is_some()
+        }
         GET_CAN_DUPE => {
             if data.is_null() {
                 return false;
@@ -502,6 +521,7 @@ impl LibretroCore {
                 .collect(),
             options_dirty: false,
             declared: std::collections::HashMap::new(),
+            memory: Vec::new(),
         });
         unsafe {
             let _a = Active::bind(&mut host);
@@ -532,9 +552,12 @@ impl LibretroCore {
         if !self.loaded {
             return;
         }
-        let _a = Active::bind(&mut self.host);
-        unsafe { (self.api.unload_game)() };
+        {
+            let _a = Active::bind(&mut self.host);
+            unsafe { (self.api.unload_game)() };
+        }
         self.loaded = false;
+        self.host.memory.clear();
     }
 
     fn serialize_at(&mut self, size: usize) -> Option<Vec<u8>> {
@@ -576,7 +599,147 @@ impl Drop for LibretroCore {
     }
 }
 
+/// RetroAchievements' GBA address space is IWRAM, EWRAM and cart SRAM in
+/// that order. A core need not describe a region in one window (gpSP shows
+/// EWRAM as eight 32 KiB windows with their own offsets), so each region's
+/// contiguous prefix is assembled; the evaluator never reads past it.
+/// (After the Android port's slot-retro.)
+fn copy_gba_achievement_map(descriptors: &[MemoryDescriptor], ram: &mut [u8]) -> [usize; 3] {
+    if ram.len() < 0x58000 {
+        return [0; 3];
+    }
+    let mut valid = [0; 3];
+    for (region, (start, destination, size)) in [
+        (0x0300_0000usize, 0usize, 0x8000usize),
+        (0x0200_0000, 0x8000, 0x40000),
+        (0x0e00_0000, 0x48000, 0x10000),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut copied = 0usize;
+        while copied < size {
+            let address = start + copied;
+            let Some(desc) = descriptors.iter().find(|desc| {
+                !desc.ptr.is_null()
+                    && desc.disconnect == 0
+                    && desc.start <= address
+                    && desc
+                        .start
+                        .checked_add(desc.len)
+                        .is_some_and(|end| address < end)
+            }) else {
+                break;
+            };
+            let delta = address - desc.start;
+            let bytes = (desc.len - delta).min(size - copied);
+            let Some(source) = desc.offset.checked_add(delta) else {
+                break;
+            };
+            if source
+                .checked_add(bytes)
+                .is_none_or(|end| end > isize::MAX as usize)
+            {
+                break;
+            }
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    (desc.ptr as *const u8).add(source),
+                    ram[destination + copied..].as_mut_ptr(),
+                    bytes,
+                );
+            }
+            copied += bytes;
+        }
+        valid[region] = copied;
+    }
+    valid
+}
+
+/// The Game Boy's address space as the cores describe it (ROM 0000-7fff,
+/// VRAM 8000-9fff, cart RAM a000-bfff, WRAM c000-dfff, HRAM ff80-ffff, and
+/// the Game Boy Color's extra WRAM banks from 0x10000), with `coverage`
+/// marking which bytes a window filled. Returns how many it filled.
+fn copy_gb_achievement_map(
+    descriptors: &[MemoryDescriptor],
+    ram: &mut [u8],
+    coverage: &mut [u8],
+) -> usize {
+    const LIMIT: usize = 0x17000;
+    if ram.len() < LIMIT || coverage.len() < LIMIT {
+        return 0;
+    }
+    coverage[..LIMIT].fill(0);
+    let mut filled = 0usize;
+    for desc in descriptors {
+        if desc.ptr.is_null() || desc.disconnect != 0 || desc.start >= LIMIT {
+            continue;
+        }
+        let start = desc.start;
+        let len = desc.len.min(LIMIT - start);
+        if len == 0
+            || desc
+                .offset
+                .checked_add(len)
+                .is_none_or(|end| end > isize::MAX as usize)
+        {
+            continue;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                (desc.ptr as *const u8).add(desc.offset),
+                ram[start..start + len].as_mut_ptr(),
+                len,
+            );
+        }
+        for flag in &mut coverage[start..start + len] {
+            if *flag == 0 {
+                filled += 1;
+            }
+            *flag = 1;
+        }
+    }
+    filled
+}
+
 impl RetroCore for LibretroCore {
+    fn achievement_memory_for_console(
+        &self,
+        ram: &mut [u8],
+        coverage: &mut [u8],
+        console: u32,
+    ) -> [usize; 3] {
+        if !self.loaded {
+            return [0; 3];
+        }
+        if console == 4 || console == 6 {
+            let filled = copy_gb_achievement_map(&self.host.memory, ram, coverage);
+            // Mapped work RAM is required, not just ROM or VRAM.
+            let wram = coverage.get(0xc000) == Some(&1);
+            return [if filled > 0 && wram { filled } else { 0 }, 0, 0];
+        }
+        if console != 5 || ram.len() < 0x58000 {
+            return [0; 3];
+        }
+        let mut valid = copy_gba_achievement_map(&self.host.memory, ram);
+        // Some cores give cart RAM only as RETRO_MEMORY_SAVE_RAM.
+        if valid[2] < 0x10000 {
+            let source = unsafe { (self.api.get_memory_data)(MEMORY_SAVE_RAM) };
+            let bytes = unsafe { (self.api.get_memory_size)(MEMORY_SAVE_RAM) }.min(0x10000);
+            if !source.is_null() && bytes > valid[2] {
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        source as *const u8,
+                        ram[0x48000..].as_mut_ptr(),
+                        bytes,
+                    );
+                }
+                valid[2] = bytes;
+            }
+        }
+        valid
+    }
+
     fn set_option(&mut self, key: &str, value: &str) {
         LibretroCore::set_option(self, key, value);
     }
@@ -780,7 +943,135 @@ mod tests {
             options,
             options_dirty,
             declared: HashMap::new(),
+            memory: Vec::new(),
         })
+    }
+
+    fn ra_window(memory: &mut [u8], start: usize, offset: usize, len: usize) -> MemoryDescriptor {
+        MemoryDescriptor {
+            flags: 0,
+            ptr: memory.as_mut_ptr().cast(),
+            offset,
+            start,
+            select: 0,
+            disconnect: 0,
+            len,
+            addrspace: ptr::null(),
+        }
+    }
+
+    #[test]
+    fn game_boy_windows_are_copied_and_marked_but_echo_ram_is_not() {
+        let mut wram = vec![0x15u8; 0x8000];
+        let mut hram = vec![0x87u8; 0x80];
+        let mut regions = vec![
+            ra_window(&mut wram, 0xc000, 0, 0x1000),
+            ra_window(&mut wram, 0xd000, 0x1000, 0x1000),
+            ra_window(&mut wram, 0x10000, 0x2000, 0x6000),
+            ra_window(&mut hram, 0xff80, 0, 0x7f),
+        ];
+        regions[3].select = 0xFFFF_FF80;
+        let mut ram = vec![0xCC; 0x58000];
+        let mut coverage = vec![0; 0x17000];
+        assert!(copy_gb_achievement_map(&regions, &mut ram, &mut coverage) > 0);
+        assert_eq!((ram[0xc000], ram[0x10000], ram[0xff80]), (0x15, 0x15, 0x87));
+        assert_eq!(coverage[0xc000], 1);
+        assert_eq!(coverage[0xe000], 0, "echo RAM is not mapped RAM");
+        assert_eq!(coverage[0xff80], 1);
+        assert_eq!(coverage[0x16fff], 0);
+    }
+
+    #[test]
+    fn gba_regions_go_in_retroachievements_order() {
+        let mut iwram = vec![0x11u8; 0x8000];
+        let mut ewram = vec![0x22u8; 0x40000];
+        let mut sram = vec![0x33u8; 0x10000];
+        let map = [
+            ra_window(&mut iwram, 0x0300_0000, 0, 0x8000),
+            ra_window(&mut ewram, 0x0200_0000, 0, 0x40000),
+            ra_window(&mut sram, 0x0e00_0000, 0, 0x10000),
+        ];
+        let mut ram = vec![0xEE; 0x58000];
+        assert_eq!(
+            copy_gba_achievement_map(&map, &mut ram),
+            [0x8000, 0x40000, 0x10000]
+        );
+        assert!(ram[..0x8000].iter().all(|b| *b == 0x11));
+        assert!(ram[0x8000..0x48000].iter().all(|b| *b == 0x22));
+        assert!(ram[0x48000..].iter().all(|b| *b == 0x33));
+    }
+
+    #[test]
+    fn gpsps_split_ewram_is_put_together_from_its_windows() {
+        let mut iwram = vec![0u8; 0x10000];
+        iwram[0x8000..].fill(0x99);
+        let mut ewram = vec![0u8; 0x80000];
+        let mut map = vec![ra_window(&mut iwram, 0x0300_0000, 0x8000, 0x8000)];
+        for index in 0..8 {
+            let offset = 0x8000 + index * 0x10000;
+            ewram[offset..offset + 0x8000].fill(0x40 + index as u8);
+            map.push(ra_window(
+                &mut ewram,
+                0x0200_0000 + index * 0x8000,
+                offset,
+                0x8000,
+            ));
+        }
+        let mut ram = vec![0xEE; 0x58000];
+        assert_eq!(
+            copy_gba_achievement_map(&map, &mut ram),
+            [0x8000, 0x40000, 0]
+        );
+        assert_eq!(ram[0], 0x99);
+        for index in 0..8 {
+            let begin = 0x8000 + index * 0x8000;
+            assert!(ram[begin..begin + 0x8000]
+                .iter()
+                .all(|b| *b == 0x40 + index as u8));
+        }
+    }
+
+    #[test]
+    fn a_missing_window_ends_the_region_and_bad_offsets_are_refused() {
+        let mut ewram = vec![0x37u8; 0x10000];
+        let first = ra_window(&mut ewram, 0x0200_0000, 0, 0x8000);
+        let third = ra_window(&mut ewram, 0x0201_0000, 0x8000, 0x8000);
+        let mut ram = vec![0xEE; 0x58000];
+        assert_eq!(
+            copy_gba_achievement_map(&[first, third], &mut ram),
+            [0, 0x8000, 0]
+        );
+        assert_eq!(ram[0x10000], 0xEE);
+        let malformed = ra_window(&mut ewram, 0x0300_0000, usize::MAX - 2, 0x8000);
+        assert_eq!(copy_gba_achievement_map(&[malformed], &mut ram), [0, 0, 0]);
+    }
+
+    #[test]
+    fn the_cores_memory_map_is_kept_replaced_and_bounded() {
+        let mut host = host_with(HashMap::new(), false);
+        let mut iwram = vec![0x37u8; 0x8000];
+        let desc = ra_window(&mut iwram, 0x0300_0000, 0, 0x8000);
+        let map = MemoryMap {
+            descriptors: &desc,
+            num_descriptors: 1,
+        };
+        let empty = MemoryMap {
+            descriptors: ptr::null(),
+            num_descriptors: 0,
+        };
+        let broken = MemoryMap {
+            descriptors: ptr::null(),
+            num_descriptors: 1,
+        };
+        let _active = Active::bind(&mut host);
+        let set = |m: &MemoryMap| unsafe {
+            environment(SET_MEMORY_MAPS, (m as *const MemoryMap).cast_mut().cast())
+        };
+        assert!(set(&map));
+        assert_eq!(unsafe { with_host(|h| h.memory.len()) }, Some(1));
+        assert!(!set(&broken));
+        assert!(set(&empty));
+        assert_eq!(unsafe { with_host(|h| h.memory.len()) }, Some(0));
     }
 
     fn declaration(key: &str, value: &str) -> (Variable, CString, CString) {

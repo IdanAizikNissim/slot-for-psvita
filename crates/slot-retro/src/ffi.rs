@@ -17,6 +17,33 @@ pub const GET_LOG_INTERFACE: c_uint = 27;
 pub const GET_SAVE_DIRECTORY: c_uint = 31;
 pub const SET_AUDIO_BUFFER_STATUS_CALLBACK: c_uint = 62;
 pub const SET_NETPACKET_INTERFACE: c_uint = 78;
+/// The core's memory map (RETRO_ENVIRONMENT_SET_MEMORY_MAPS, experimental).
+pub const SET_MEMORY_MAPS: c_uint = 36 | 0x10000;
+
+/// One window of a core's memory map. The pointers are the core's own and
+/// stay valid until its game unloads.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MemoryDescriptor {
+    pub flags: u64,
+    pub ptr: *mut c_void,
+    pub offset: usize,
+    pub start: usize,
+    pub select: usize,
+    pub disconnect: usize,
+    pub len: usize,
+    pub addrspace: *const c_char,
+}
+
+// Read only on the emulator thread between libretro calls, and dropped
+// when the game unloads.
+unsafe impl Send for MemoryDescriptor {}
+
+#[repr(C)]
+pub struct MemoryMap {
+    pub descriptors: *const MemoryDescriptor,
+    pub num_descriptors: c_uint,
+}
 
 pub const RUMBLE_STRONG: c_uint = 0;
 pub const RUMBLE_WEAK: c_uint = 1;

@@ -148,10 +148,20 @@ pub enum QuickRow {
     BatteryDisplay,
     System,
     Cheats,
+    /// Tools > RetroAchievements, and its page.
+    Achievements,
+    RaAccount,
+    RaStatus,
+    RaSignOut,
+    RaUsername,
+    RaPassword,
+    RaSignIn,
+    /// Game menu > Achievements: the game's list.
+    GameAchievements,
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 137 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 145 + cfg!(feature = "nds") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -291,6 +301,14 @@ impl QuickRow {
         QuickRow::BatteryDisplay,
         QuickRow::System,
         QuickRow::Cheats,
+        QuickRow::Achievements,
+        QuickRow::RaAccount,
+        QuickRow::RaStatus,
+        QuickRow::RaSignOut,
+        QuickRow::RaUsername,
+        QuickRow::RaPassword,
+        QuickRow::RaSignIn,
+        QuickRow::GameAchievements,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -325,12 +343,24 @@ impl QuickRow {
 
     pub const WIFI: [QuickRow; 2] = [QuickRow::WifiPower, QuickRow::Networks];
 
-    pub const NETWORK: [QuickRow; 3 + cfg!(feature = "nds") as usize] = [
+    pub const NETWORK: [QuickRow; 4 + cfg!(feature = "nds") as usize] = [
         QuickRow::Server,
         QuickRow::Romm,
+        QuickRow::Achievements,
         QuickRow::FetchArt,
         #[cfg(feature = "nds")]
         QuickRow::FetchBoxArt,
+    ];
+
+    /// Tools > RetroAchievements: the account when signed in, the sign-in
+    /// fields when not (App hides the other half).
+    pub const RA: [QuickRow; 6] = [
+        QuickRow::RaAccount,
+        QuickRow::RaStatus,
+        QuickRow::RaSignOut,
+        QuickRow::RaUsername,
+        QuickRow::RaPassword,
+        QuickRow::RaSignIn,
     ];
 
     pub const ROMM: [QuickRow; 8] = [
@@ -466,7 +496,7 @@ impl QuickRow {
         QuickRow::ResumePowerOn,
     ];
 
-    pub const PLAY: [QuickRow; 10] = [
+    pub const PLAY: [QuickRow; 11] = [
         QuickRow::Resume,
         QuickRow::UndoSave,
         QuickRow::UndoLoad,
@@ -474,6 +504,7 @@ impl QuickRow {
         QuickRow::States,
         QuickRow::Screenshots,
         QuickRow::Guide,
+        QuickRow::GameAchievements,
         QuickRow::Cheats,
         QuickRow::Settings,
         QuickRow::ExitGame,
@@ -563,7 +594,15 @@ impl QuickRow {
             | QuickRow::About
             | QuickRow::Nickname => &QuickRow::SYSTEM,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
-            QuickRow::FetchArt | QuickRow::Romm | QuickRow::Server => &QuickRow::NETWORK,
+            QuickRow::FetchArt | QuickRow::Romm | QuickRow::Server | QuickRow::Achievements => {
+                &QuickRow::NETWORK
+            }
+            QuickRow::RaAccount
+            | QuickRow::RaStatus
+            | QuickRow::RaSignOut
+            | QuickRow::RaUsername
+            | QuickRow::RaPassword
+            | QuickRow::RaSignIn => &QuickRow::RA,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => &QuickRow::NETWORK,
             QuickRow::RommProtocol
@@ -585,6 +624,7 @@ impl QuickRow {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::GameAchievements
             | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame => &QuickRow::PLAY,
@@ -623,6 +663,7 @@ impl QuickRow {
             QuickRow::Wifi => Some(QuickRow::System),
             QuickRow::Server => Some(QuickRow::Network),
             QuickRow::RommProtocol => Some(QuickRow::Romm),
+            QuickRow::RaAccount => Some(QuickRow::Achievements),
             QuickRow::WifiPower => Some(QuickRow::Wifi),
             QuickRow::ControlsShelf => Some(QuickRow::Controls),
             QuickRow::ShelfPrev => Some(QuickRow::ControlsShelf),
@@ -665,6 +706,7 @@ impl QuickRow {
             QuickRow::System => Some(QuickRow::SYSTEM[0]),
             QuickRow::Network => Some(QuickRow::NETWORK[0]),
             QuickRow::Romm => Some(QuickRow::ROMM[0]),
+            QuickRow::Achievements => Some(QuickRow::RA[0]),
             QuickRow::Wifi => Some(QuickRow::WIFI[0]),
             QuickRow::Controls => Some(QuickRow::CONTROL_PAGES[0]),
             QuickRow::ControlsShelf => Some(QuickRow::SHELF_KEYS[0]),
@@ -733,6 +775,14 @@ impl QuickRow {
             QuickRow::Screenshots => "Screenshots",
             QuickRow::Guide => "Guide",
             QuickRow::Cheats => "Cheats",
+            QuickRow::Achievements => "RetroAchievements",
+            QuickRow::RaAccount => "Account",
+            QuickRow::RaStatus => "Status",
+            QuickRow::RaSignOut => "Sign Out",
+            QuickRow::RaUsername => "Username",
+            QuickRow::RaPassword => "Password",
+            QuickRow::RaSignIn => "Sign In",
+            QuickRow::GameAchievements => "Achievements",
             QuickRow::Settings => "Settings",
             QuickRow::ExitGame => "Exit Game",
             QuickRow::General => "Shelf",
@@ -848,6 +898,7 @@ impl QuickRow {
                 | QuickRow::Screenshots
                 | QuickRow::Guide
                 | QuickRow::Cheats
+                | QuickRow::GameAchievements
                 | QuickRow::Settings
                 | QuickRow::ExitGame
                 | QuickRow::PlayScreen
@@ -875,6 +926,11 @@ impl QuickRow {
                 | QuickRow::RommPort
                 | QuickRow::RommPair
                 | QuickRow::RommDisconnect
+                | QuickRow::Achievements
+                | QuickRow::RaSignOut
+                | QuickRow::RaUsername
+                | QuickRow::RaPassword
+                | QuickRow::RaSignIn
         )
     }
 
@@ -1709,6 +1765,9 @@ pub struct QuickMenu<'a> {
     pub wallpaper: Option<[(TexId, u32, u32); 2]>,
     pub networks: Option<[(TexId, u32, u32); 2]>,
     pub romm: [Option<[(TexId, u32, u32); 2]>; 4],
+    /// RetroAchievements values: the Tools row, the account or username,
+    /// and the status or the password's dots.
+    pub ra: [Option<[(TexId, u32, u32); 2]>; 4],
     pub kid_shelf: Option<[(TexId, u32, u32); 2]>,
     pub nickname: Option<[(TexId, u32, u32); 2]>,
     pub faces: Option<&'a QuickMenuFaces>,
@@ -1790,6 +1849,10 @@ impl QuickMenu<'_> {
                 }
                 QuickRow::RommPort => self.romm[2].map(|c| c[lit as usize]),
                 QuickRow::RommStatus => self.romm[3].map(|c| c[lit as usize]),
+                QuickRow::Achievements => self.ra[0].map(|c| c[lit as usize]),
+                QuickRow::RaAccount | QuickRow::RaUsername => self.ra[1].map(|c| c[lit as usize]),
+                QuickRow::RaStatus | QuickRow::RaPassword => self.ra[2].map(|c| c[lit as usize]),
+                QuickRow::RaSignIn => self.ra[3].map(|c| c[lit as usize]),
                 QuickRow::KidShelf => self.kid_shelf.map(|c| c[lit as usize]),
                 QuickRow::Nickname => self.nickname.map(|c| c[lit as usize]),
                 QuickRow::Palette | QuickRow::GbPalette => self.palette.map(|c| c[lit as usize]),

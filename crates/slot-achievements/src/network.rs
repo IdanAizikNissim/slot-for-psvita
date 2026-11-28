@@ -794,7 +794,9 @@ pub(crate) fn run(
                     let _ = notices.send(Notice::status(0, "Offline achievement cache ready"));
                 }
             }
-            badges.step(&mut http);
+            if let Some(saved) = badges.step(&mut http) {
+                status.badge_saved(&saved);
+            }
             deferred_error.map_or(Ok(()), Err)
         })();
         status.pending.store(

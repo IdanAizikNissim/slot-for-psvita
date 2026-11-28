@@ -235,6 +235,14 @@ fn exhausted_smart_cache_does_not_delay_foreground_awards_or_badges() {
             .is_ok_and(|s| s.unlocks.get(&7).is_some_and(|u| u.synced))
     });
     wait_for(|| badges::path(&store.dir, "12345").unwrap().is_file());
+    // A badge downloaded after the game started still reaches its page.
+    wait_for(|| {
+        service.game_view().is_some_and(|v| {
+            v.achievements
+                .iter()
+                .any(|a| a.id == 7 && a.badge.is_some())
+        })
+    });
     let calls: Vec<_> = requests.try_iter().collect();
     assert!(calls.iter().any(|r| r == "startsession"));
     assert!(calls.iter().any(|r| r == "awardachievement"));
@@ -1170,5 +1178,23 @@ fn home_console_hashes_skip_dump_headers_like_rcheevos() {
     }
     for console in [11, 13, 14, 15, 24, 53] {
         assert!(supported_console(console), "{console}");
+    }
+}
+
+#[test]
+fn reloading_the_same_game_tracks_it_again() {
+    let root = configured();
+    let rom = root.path().join("Games/GBA/again.gba");
+    std::fs::write(&rom, b"same ROM twice").unwrap();
+    let (calls, _requests) = mpsc::channel();
+    let service = Service::start_with(root.path().into(), Server { calls });
+    for _ in 0..3 {
+        let mut core = service.wrap(Box::<TestCore>::default());
+        core.load(&rom).unwrap();
+        wait_for(|| {
+            core.run_frame(ButtonMask(0));
+            service.game_view().is_some()
+        });
+        drop(core);
     }
 }

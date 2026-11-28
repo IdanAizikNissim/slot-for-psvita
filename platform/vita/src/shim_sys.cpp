@@ -3,6 +3,7 @@
 #include <psp2/appmgr.h>
 #include <psp2/io/devctl.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
@@ -24,12 +25,32 @@
 
 static SceUID log_fd = -1;
 static SceUID log_lock = -1;
+static char log_path[160];
 
 extern "C" void svs_log_open(const char *root) {
-	char path[160];
-	snprintf(path, sizeof path, "%s/Logs/vita.log", root);
-	log_fd = sceIoOpen(path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+	snprintf(log_path, sizeof log_path, "%s/Logs/vita.log", root);
+	log_fd = sceIoOpen(log_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
 	log_lock = sceKernelCreateMutex("svs_log", 0, 0, nullptr);
+}
+
+extern "C" void svs_logs_resumed(void) {
+	if (log_lock >= 0)
+		sceKernelLockMutex(log_lock, 1, nullptr);
+	SceIoStat st;
+	int probe = log_fd < 0 ? 0 : sceIoGetstatByFd(log_fd, &st);
+	SceUID fresh = sceIoOpen(log_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0666);
+	if (fresh >= 0) {
+		if (log_fd >= 0)
+			sceIoClose(log_fd);
+		log_fd = fresh;
+	}
+	if (log_lock >= 0)
+		sceKernelUnlockMutex(log_lock, 1);
+	int stderr_probe = svs_stderr_reopen();
+	char msg[128];
+	snprintf(msg, sizeof msg, "log: reopened after resume; old vita.log handle 0x%08x, old slot.log handle %d",
+	         probe < 0 ? (unsigned)probe : 0u, stderr_probe);
+	svs_log(msg);
 }
 
 extern "C" void svs_log(const char *line) {

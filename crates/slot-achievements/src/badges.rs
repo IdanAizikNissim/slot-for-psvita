@@ -201,13 +201,12 @@ impl Queue {
 
     /// At most one bounded HTTP request per pass. Award uploads and game setup go first.
     /// Badge failures never invalidate authentication or delay achievement evaluation.
-    pub fn step(&mut self, http: &mut impl Transport) {
+    /// Returns the badge this pass saved, if any.
+    pub fn step(&mut self, http: &mut impl Transport) -> Option<PathBuf> {
         if Instant::now() < self.retry {
-            return;
+            return None;
         }
-        let Some(name) = self.pending.pop_front() else {
-            return;
-        };
+        let name = self.pending.pop_front()?;
         let target = path(&self.dir, &name).unwrap();
         let result = if load_badge(&target).is_some() {
             Ok(())
@@ -228,6 +227,7 @@ impl Queue {
                 self.names.remove(&name);
                 self.failures.remove(&name);
                 self.waiting = false;
+                return Some(target);
             }
             // Offline or a timeout: nothing is wrong with this image.
             Err(Failure::Network) => {
@@ -241,13 +241,14 @@ impl Queue {
                 if *tries >= GIVE_UP_AFTER {
                     // Kept in `names` so a rescan does not queue it again.
                     self.failures.remove(&name);
-                    eprintln!("slot: achievements badge {name} unavailable, skipped");
+                    crate::log(&format!("achievements badge {name} unavailable, skipped"));
                 } else {
                     self.pending.push_back(name);
                 }
                 self.waiting = false;
             }
         }
+        None
     }
 }
 

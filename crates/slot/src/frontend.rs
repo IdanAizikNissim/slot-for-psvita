@@ -2724,22 +2724,55 @@ fn sync_invite(app: &mut App, compositor: &mut Compositor, state: &mut InviteSyn
 }
 
 /// RetroAchievements' textures: the menu's values, the banner, the
-/// Achievements page's rows and heading, and the shelf's sync icon.
-/// A row face's key: achievement, earned, picked, has a badge.
-type RaRowKey = (u32, bool, bool, bool);
-
+/// Achievements page's rows, heading and highlight, and the shelf's sync
+/// icon. Rows and banners are built by a worker (crate::ra_faces).
 #[derive(Default)]
 struct RaFaces {
     values: [QuickClock; 4],
+    worker: Option<crate::ra_faces::RaFaceWorker>,
+    started: bool,
     banner: Option<TexId>,
+    /// The banner the worker is building.
+    banner_asked: Option<crate::achievements::Banner>,
     sync: bool,
-    rows: std::collections::HashMap<RaRowKey, (TexId, u32, u32)>,
+    rows: std::collections::HashMap<crate::ra_faces::RowKey, (TexId, u32, u32)>,
+    /// The rows on (or a page either side of) the open page.
+    wanted: std::collections::HashSet<crate::ra_faces::RowKey>,
+    /// Rows sent to the worker and not yet back.
+    asked: std::collections::HashSet<crate::ra_faces::RowKey>,
     spare: Vec<TexId>,
     heading: Option<(TexId, u32, u32, String)>,
+    highlight: Option<(TexId, u32, u32)>,
+    highlight_asked: bool,
 }
 
-fn ra_badge(path: Option<&std::path::Path>) -> Option<(Vec<u8>, u32, u32)> {
-    slot_ui::decode_png(path?)
+impl RaFaces {
+    fn worker(&mut self) -> Option<&crate::ra_faces::RaFaceWorker> {
+        if !self.started {
+            self.started = true;
+            self.worker = crate::ra_faces::RaFaceWorker::spawn();
+        }
+        self.worker.as_ref()
+    }
+
+    fn put_row(
+        &mut self,
+        compositor: &mut Compositor,
+        key: crate::ra_faces::RowKey,
+        face: UndoFace,
+    ) {
+        let (w, h) = (face.w, face.h);
+        let tex = match self.spare.pop() {
+            Some(t) => {
+                compositor.update_texture(t, w, h, &face.rgba);
+                t
+            }
+            None => compositor.create_texture(w, h, &face.rgba),
+        };
+        if let Some((old, ..)) = self.rows.insert(key, (tex, w, h)) {
+            self.spare.push(old);
+        }
+    }
 }
 
 fn sync_ra(app: &mut App, compositor: &mut Compositor, state: &mut RaFaces) {
@@ -2771,19 +2804,6 @@ fn sync_ra(app: &mut App, compositor: &mut Compositor, state: &mut RaFaces) {
             app.set_quick_ra_faces(faces);
         }
     }
-    if let Some(banner) = app.ra_banner_wanted() {
-        let badge = ra_badge(banner.badge.as_deref());
-        let face = slot_ui::achievement_banner(
-            badge
-                .as_ref()
-                .map(|(rgba, w, h)| slot_ui::BadgeRgba { rgba, w: *w, h: *h }),
-            &banner.title,
-            &banner.detail,
-        );
-        let (w, h) = (face.w, face.h);
-        let tex = upload(compositor, &mut state.banner, face);
-        app.set_ra_banner_face((tex, w, h));
-    }
     if !state.sync {
         state.sync = true;
         let face = slot_ui::sync_icon_face(22, slot_ui::footer_ink(false));
@@ -2791,58 +2811,117 @@ fn sync_ra(app: &mut App, compositor: &mut Compositor, state: &mut RaFaces) {
         let tex = compositor.create_texture(w, h, &face.rgba);
         app.set_ra_sync_face((tex, w, h));
     }
-    let Some((rows, heading)) = app.ra_list_window() else {
-        if !state.rows.is_empty() {
-            let freed: Vec<TexId> = state.rows.drain().map(|(_, (t, _, _))| t).collect();
-            state.spare.extend(freed);
+    let banner = app.ra_banner_wanted();
+    let view = app.ra_list_window();
+    if banner.is_none() && view.is_none() && state.worker.is_none() && state.rows.is_empty() {
+        return;
+    }
+    // What the worker finished since the last frame.
+    while let Some(built) = state.worker.as_ref().and_then(|w| w.take()) {
+        use crate::ra_faces::Built;
+        match built {
+            Built::Row(key, face) => {
+                state.asked.remove(&key);
+                if let (Some(face), true) = (face, state.wanted.contains(&key)) {
+                    state.put_row(compositor, key, face);
+                }
+            }
+            Built::Highlight(face) => {
+                let (w, h) = (face.w, face.h);
+                let tex = compositor.create_texture(w, h, &face.rgba);
+                state.highlight = Some((tex, w, h));
+            }
+            Built::Banner(built, face) => {
+                if state.banner_asked.as_ref() == Some(&built) {
+                    state.banner_asked = None;
+                    if banner.as_ref() == Some(&built) {
+                        let (w, h) = (face.w, face.h);
+                        let tex = upload(compositor, &mut state.banner, face);
+                        app.set_ra_banner_face((tex, w, h));
+                    }
+                }
+            }
         }
+    }
+    if let Some(banner) = banner {
+        if state.banner_asked.as_ref() != Some(&banner) {
+            match state.worker() {
+                Some(worker) => {
+                    worker.banner(&banner);
+                    state.banner_asked = Some(banner);
+                }
+                None => {
+                    let face = crate::ra_faces::banner_face(&banner);
+                    let (w, h) = (face.w, face.h);
+                    let tex = upload(compositor, &mut state.banner, face);
+                    app.set_ra_banner_face((tex, w, h));
+                }
+            }
+        }
+    }
+    let Some(view) = view else {
+        state.wanted.clear();
+        if let Some(worker) = &state.worker {
+            worker.want(&state.wanted);
+        }
+        // Shrunk to a pixel, the spares give their memory back until the
+        // page opens again (a texture cannot be deleted).
+        let freed: Vec<TexId> = state.rows.drain().map(|(_, (t, ..))| t).collect();
+        for &tex in &freed {
+            compositor.update_texture(tex, 1, 1, &[0; 4]);
+        }
+        state.spare.extend(freed);
         return;
     };
     let width = (app.canvas().w - 120.0).max(200.0) as u32;
-    let keys: Vec<RaRowKey> = rows
-        .iter()
-        .map(|(r, lit)| (r.id, r.earned, *lit, r.badge.is_some()))
-        .collect();
+    // Visible rows first, then a page either side.
+    let order: Vec<&crate::achievements::ListRow> = view.rows.iter().chain(&view.ahead).collect();
+    state.wanted = order.iter().map(|r| crate::ra_faces::row_key(r)).collect();
     let stale: Vec<_> = state
         .rows
         .keys()
-        .filter(|k| !keys.contains(k))
+        .filter(|k| !state.wanted.contains(k))
         .copied()
         .collect();
     for key in stale {
-        if let Some((tex, _, _)) = state.rows.remove(&key) {
+        if let Some((tex, ..)) = state.rows.remove(&key) {
             state.spare.push(tex);
         }
     }
-    for ((row, lit), key) in rows.iter().zip(&keys) {
-        if state.rows.contains_key(key) {
-            continue;
+    if state.worker().is_some() {
+        let worker = state.worker.as_ref().expect("worker");
+        worker.want(&state.wanted);
+        if state.highlight.is_none() && !state.highlight_asked {
+            state.highlight_asked = true;
+            worker.highlight(width);
         }
-        let badge = ra_badge(row.badge.as_deref());
-        let face = slot_ui::achievement_row(
-            badge
-                .as_ref()
-                .map(|(rgba, w, h)| slot_ui::BadgeRgba { rgba, w: *w, h: *h }),
-            &row.title,
-            &row.description,
-            row.points,
-            row.earned,
-            *lit,
-            width,
-        );
-        let (w, h) = (face.w, face.h);
-        let tex = match state.spare.pop() {
-            Some(t) => {
-                compositor.update_texture(t, w, h, &face.rgba);
-                t
+        for row in &order {
+            let key = crate::ra_faces::row_key(row);
+            if !state.rows.contains_key(&key) && state.asked.insert(key) {
+                worker.row(row, width);
             }
-            None => compositor.create_texture(w, h, &face.rgba),
-        };
-        state.rows.insert(*key, (tex, w, h));
+        }
+    } else {
+        // No worker thread: build what is on screen here, as before.
+        if state.highlight.is_none() {
+            let face = slot_ui::achievement_highlight(width);
+            let (w, h) = (face.w, face.h);
+            state.highlight = Some((compositor.create_texture(w, h, &face.rgba), w, h));
+        }
+        for row in &view.rows {
+            let key = crate::ra_faces::row_key(row);
+            if !state.rows.contains_key(&key) {
+                state.put_row(compositor, key, crate::ra_faces::row_face(row, width));
+            }
+        }
     }
-    let faces = keys.iter().map(|k| state.rows[k]).collect();
-    if state.heading.as_ref().map(|h| &h.3) != Some(&heading) {
-        let face = slot_ui::menu_detail_face(&heading);
+    let faces = view
+        .rows
+        .iter()
+        .map(|r| state.rows.get(&crate::ra_faces::row_key(r)).copied())
+        .collect();
+    if state.heading.as_ref().map(|h| &h.3) != Some(&view.heading) {
+        let face = slot_ui::menu_detail_face(&view.heading);
         let tex = match state.heading.take() {
             Some((t, ..)) => {
                 compositor.update_texture(t, face.w, face.h, &face.rgba);
@@ -2850,10 +2929,10 @@ fn sync_ra(app: &mut App, compositor: &mut Compositor, state: &mut RaFaces) {
             }
             None => compositor.create_texture(face.w, face.h, &face.rgba),
         };
-        state.heading = Some((tex, face.w, face.h, heading));
+        state.heading = Some((tex, face.w, face.h, view.heading));
     }
     let heading = state.heading.as_ref().map(|(t, w, h, _)| (*t, *w, *h));
-    app.set_ra_list_faces(faces, heading);
+    app.set_ra_list_faces(faces, heading, state.highlight);
 }
 
 fn sync_quick_romm(app: &mut App, compositor: &mut Compositor, state: &mut [QuickClock; 4]) {

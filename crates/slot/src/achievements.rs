@@ -34,6 +34,16 @@ pub struct ListRow {
     pub earned: bool,
 }
 
+/// What the Achievements page shows: the visible rows (the picked one
+/// marked), the rows a page either side (to build ahead), and the heading.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListView {
+    pub rows: Vec<ListRow>,
+    pub picked: usize,
+    pub ahead: Vec<ListRow>,
+    pub heading: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameList {
     pub title: String,

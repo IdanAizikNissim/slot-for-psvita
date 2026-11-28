@@ -29,6 +29,8 @@ pub struct AchievementView {
     /// The cached badge, when it has been downloaded.
     pub badge: Option<PathBuf>,
     pub earned: bool,
+    /// Where the badge goes once downloaded (filled in as it arrives).
+    badge_file: Option<PathBuf>,
 }
 
 /// The game being played: its title and core achievements, in the
@@ -60,6 +62,7 @@ fn game_view(
                 points: a.points,
                 badge: badges::path(dir, &a.badge).filter(|p| p.exists()),
                 earned: earned(a.id),
+                badge_file: badges::path(dir, &a.badge),
             })
             .collect(),
     })
@@ -116,8 +119,13 @@ fn log(message: &str) {
             __android_log_write(4, c"SlotKONKR".as_ptr(), text.as_ptr());
         }
     }
+    // Never eprintln!: it panics when stderr cannot be written, and a
+    // diagnostic must not take the worker down with it.
     #[cfg(not(target_os = "android"))]
-    eprintln!("slot: {message}");
+    {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "slot: {message}");
+    }
 }
 
 fn wake_evaluator(wake: &mpsc::SyncSender<()>) {
@@ -173,6 +181,18 @@ struct Status {
 }
 
 impl Status {
+    /// A badge just reached the cache: show it on the game's page.
+    fn badge_saved(&self, path: &std::path::Path) {
+        let Ok(mut game) = self.game.lock() else {
+            return;
+        };
+        for a in game.iter_mut().flat_map(|g| g.achievements.iter_mut()) {
+            if a.badge.is_none() && a.badge_file.as_deref() == Some(path) {
+                a.badge = Some(path.to_path_buf());
+            }
+        }
+    }
+
     fn set(&self, value: SyncStatus) {
         self.network.store(value as u8, Ordering::Release);
     }

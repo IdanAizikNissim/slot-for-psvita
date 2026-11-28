@@ -1,7 +1,7 @@
 mod achievements;
 pub use achievements::{
-    achievement_banner, achievement_row, sync_icon_face, BadgeRgba, BANNER_H, BANNER_W,
-    ROW_H as ACHIEVEMENT_ROW_H,
+    achievement_banner, achievement_highlight, achievement_row, sync_icon_face, BadgeRgba,
+    BANNER_H, BANNER_W, ROW_DIM as ACHIEVEMENT_ROW_DIM, ROW_H as ACHIEVEMENT_ROW_H,
 };
 mod art;
 pub use art::{cache_scaled_art_in, cover, cover_bytes, decode_png_bytes, kept_image};

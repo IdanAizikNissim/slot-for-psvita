@@ -24,7 +24,12 @@ pub const ROW_H: u32 = 80;
 const ROW_BADGE: u32 = 60;
 const ROW_GAP: u32 = 18;
 
-const FAINT_INK: [u8; 3] = [0x6c, 0x6c, 0x76];
+/// A locked achievement's description: drawn at full strength on the
+/// picked row, dimmed with the rest (ROW_DIM) it is still readable.
+const LOCKED_INK: [u8; 3] = [0x80, 0x80, 0x8a];
+
+/// How strongly the rows that are not picked are drawn.
+pub const ROW_DIM: f32 = 0.7;
 const GOLD: [u8; 3] = [0xf2, 0xc1, 0x4e];
 
 const TROPHY_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#f2c14e" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 14.9V17h3v2H8v-2h3v-2.1A5 5 0 0 1 8.4 12H8a4 4 0 0 1-4-4V5h3V3zm0 4H6v1a2 2 0 0 0 1 1.7V7zm10 0v2.7A2 2 0 0 0 18 8V7h-1z"/><rect x="7" y="20" width="10" height="1.6" rx=".8" fill="#f2c14e"/></svg>"##;
@@ -187,21 +192,19 @@ pub fn achievement_banner(badge: Option<BadgeRgba>, title: &str, detail: &str) -
 }
 
 /// A row of the Achievements page, `w` wide: badge, title, description and
-/// points. One not yet earned is greyed.
+/// points, as the picked row shows them; the others are drawn at ROW_DIM
+/// over the same face, so moving the pick builds nothing. One not yet
+/// earned is greyed.
 pub fn achievement_row(
     badge: Option<BadgeRgba>,
     title: &str,
     description: &str,
     points: u32,
     earned: bool,
-    lit: bool,
     w: u32,
 ) -> UndoFace {
     let h = ROW_H;
     let mut rgba = blank(w, h);
-    if lit {
-        panel(&mut rgba, w, h, 12.0, [0xff, 0xff, 0xff, 26]);
-    }
     let top = (h - ROW_BADGE) / 2;
     let x0 = 10;
     match badge {
@@ -220,11 +223,9 @@ pub fn achievement_row(
     let points_w = 90;
     let x = x0 + ROW_BADGE + ROW_GAP;
     let tw = w.saturating_sub(x + points_w + ROW_GAP);
-    let (title_ink, detail_ink) = match (earned, lit) {
-        (true, true) => (MENU_INK, DIM_INK),
-        (true, false) => (DIM_INK, FAINT_INK),
-        (false, true) => (DIM_INK, FAINT_INK),
-        (false, false) => (FAINT_INK, FAINT_INK),
+    let (title_ink, detail_ink) = match earned {
+        true => (MENU_INK, DIM_INK),
+        false => (DIM_INK, LOCKED_INK),
     };
     words(
         &mut rgba,
@@ -261,6 +262,13 @@ pub fn achievement_row(
         );
     }
     UndoFace { rgba, w, h }
+}
+
+/// The picked row's backdrop, drawn under its face.
+pub fn achievement_highlight(w: u32) -> UndoFace {
+    let mut rgba = blank(w, ROW_H);
+    panel(&mut rgba, w, ROW_H, 12.0, [0xff, 0xff, 0xff, 26]);
+    UndoFace { rgba, w, h: ROW_H }
 }
 
 /// The shelf's sync arrows, `px` square, in `ink`.
@@ -317,12 +325,19 @@ mod tests {
             w: 64,
             h: 64,
         };
-        let earned = achievement_row(Some(b), "A", "B", 5, true, false, 700);
-        let locked = achievement_row(Some(b), "A", "B", 5, false, false, 700);
+        let earned = achievement_row(Some(b), "A", "B", 5, true, 700);
+        let locked = achievement_row(Some(b), "A", "B", 5, false, 700);
         let at = (((ROW_H / 2) * 700 + 10 + ROW_BADGE / 2) * 4) as usize;
         assert_eq!(earned.rgba[at], 255);
         assert_eq!(locked.rgba[at], locked.rgba[at + 1], "no colour left");
         assert!(locked.rgba[at] < 100);
+    }
+
+    #[test]
+    fn the_highlight_is_a_faint_rounded_panel() {
+        let face = achievement_highlight(300);
+        assert_eq!(alpha_at(&face, 0, 0), 0, "rounded corner");
+        assert_eq!(alpha_at(&face, 150, ROW_H / 2), 26);
     }
 
     #[test]

@@ -195,6 +195,8 @@ pub fn run(root: PathBuf) {
             frontend.stop();
         }
         if events & ffi::POWER_RESUMED != 0 {
+            // Before anything logs: the old log handles may be dead.
+            unsafe { ffi::svs_logs_resumed() };
             ffi::log("rust: resumed");
             pacer = Pacer::new();
         }

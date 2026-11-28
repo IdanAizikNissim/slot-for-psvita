@@ -971,8 +971,11 @@ pub struct App {
     ra_list: Option<usize>,
     ra_list_cache: Option<crate::achievements::GameList>,
     ra_list_at: Millis,
-    ra_row_faces: Vec<(TexId, u32, u32)>,
+    /// The visible rows' faces (None while one is being built), the
+    /// heading's and the picked row's backdrop.
+    ra_row_faces: Vec<Option<(TexId, u32, u32)>>,
     ra_header_face: Option<(TexId, u32, u32)>,
+    ra_highlight_face: Option<(TexId, u32, u32)>,
     ra_banner: Option<RaBanner>,
     ra_sync_face: Option<(TexId, u32, u32)>,
     cheats: crate::cheats::GameCheats,
@@ -1208,6 +1211,7 @@ impl App {
             ra_list_at: 0,
             ra_row_faces: Vec::new(),
             ra_header_face: None,
+            ra_highlight_face: None,
             ra_banner: None,
             ra_sync_face: None,
             cheats: crate::cheats::GameCheats::default(),
@@ -16352,27 +16356,37 @@ impl App {
         self.ra_list = Some(to);
     }
 
-    /// The page's visible rows (with which is picked) and its heading, for
-    /// the frontend to draw.
-    pub fn ra_list_window(&self) -> Option<(Vec<(crate::achievements::ListRow, bool)>, String)> {
+    /// The page's rows, the rows to build ahead and its heading, for the
+    /// frontend to draw.
+    pub fn ra_list_window(&self) -> Option<crate::achievements::ListView> {
         let at = self.ra_list?;
         let list = self.ra_list_cache.as_ref()?;
-        let (start, len) = self.ra_window(list.rows.len(), at);
-        let rows = list.rows[start..start + len]
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (r.clone(), start + i == at))
-            .collect();
-        Some((rows, format!("{}: {}", list.title, list.summary())))
+        let n = list.rows.len();
+        let (start, len) = self.ra_window(n, at);
+        let page = self.ra_visible();
+        let before = start.saturating_sub(page)..start;
+        let after = start + len..(start + len + page).min(n);
+        Some(crate::achievements::ListView {
+            rows: list.rows[start..start + len].to_vec(),
+            picked: at - start,
+            ahead: list.rows[after]
+                .iter()
+                .chain(&list.rows[before])
+                .cloned()
+                .collect(),
+            heading: format!("{}: {}", list.title, list.summary()),
+        })
     }
 
     pub fn set_ra_list_faces(
         &mut self,
-        rows: Vec<(TexId, u32, u32)>,
+        rows: Vec<Option<(TexId, u32, u32)>>,
         heading: Option<(TexId, u32, u32)>,
+        highlight: Option<(TexId, u32, u32)>,
     ) {
         self.ra_row_faces = rows;
         self.ra_header_face = heading;
+        self.ra_highlight_face = highlight;
     }
 
     fn draw_ra_list(&self, out: &mut Vec<Draw>) {
@@ -16394,14 +16408,37 @@ impl App {
                 alpha: 1.0,
             });
         }
-        for (i, (tex, w, h)) in self.ra_row_faces.iter().enumerate() {
+        let picked = match (self.ra_list, &self.ra_list_cache) {
+            (Some(at), Some(list)) => Some(at - self.ra_window(list.rows.len(), at).0),
+            _ => None,
+        };
+        for (i, face) in self.ra_row_faces.iter().enumerate() {
+            let y = RA_LIST_TOP + i as f32 * slot_ui::ACHIEVEMENT_ROW_H as f32;
+            let lit = picked == Some(i);
+            if let (true, Some((tex, w, h))) = (lit, self.ra_highlight_face) {
+                out.push(Draw::Tex {
+                    x: canvas.centred(w as f32).round(),
+                    y,
+                    w: w as f32,
+                    h: h as f32,
+                    tex,
+                    alpha: 1.0,
+                });
+            }
+            let Some((tex, w, h)) = *face else {
+                continue;
+            };
             out.push(Draw::Tex {
-                x: canvas.centred(*w as f32).round(),
-                y: RA_LIST_TOP + i as f32 * slot_ui::ACHIEVEMENT_ROW_H as f32,
-                w: *w as f32,
-                h: *h as f32,
-                tex: *tex,
-                alpha: 1.0,
+                x: canvas.centred(w as f32).round(),
+                y,
+                w: w as f32,
+                h: h as f32,
+                tex,
+                alpha: if lit {
+                    1.0
+                } else {
+                    slot_ui::ACHIEVEMENT_ROW_DIM
+                },
             });
         }
         slot_ui::draw_plugged_slot(canvas, self.plugged_face, 1.0, out);

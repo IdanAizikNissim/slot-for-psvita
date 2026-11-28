@@ -48,16 +48,7 @@ pub enum BezelArt {
 }
 
 pub fn default_game_bezel_face(colour: bool, kind: BezelArt, w: u32, h: u32) -> Option<Vec<u8>> {
-    let png = match (kind, colour) {
-        (BezelArt::Default, false) => BEZEL_GB_PNG,
-        (BezelArt::Default, true) => BEZEL_GBC_PNG,
-        (BezelArt::Fit3x2, false) => BEZEL_GB_FIT_3X2_PNG,
-        (BezelArt::Fit3x2, true) => BEZEL_GBC_FIT_3X2_PNG,
-        (BezelArt::Integer4x3, false) => BEZEL_GB_INTEGER_4X3_PNG,
-        (BezelArt::Integer4x3, true) => BEZEL_GBC_INTEGER_4X3_PNG,
-        (BezelArt::Fit4x3, false) => BEZEL_GB_FIT_4X3_PNG,
-        (BezelArt::Fit4x3, true) => BEZEL_GBC_FIT_4X3_PNG,
-    };
+    let png = default_bezel_png(colour, kind);
     let size = [w.to_le_bytes(), h.to_le_bytes()].concat();
     let kind_name = format!("{kind:?}");
     art::kept_image(
@@ -66,6 +57,19 @@ pub fn default_game_bezel_face(colour: bool, kind: BezelArt, w: u32, h: u32) -> 
         || Some((default_bezel_rgba(png, kind, w, h)?, w, h)),
     )
     .map(|(rgba, ..)| rgba)
+}
+
+pub(crate) fn default_bezel_png(colour: bool, kind: BezelArt) -> &'static [u8] {
+    match (kind, colour) {
+        (BezelArt::Default, false) => BEZEL_GB_PNG,
+        (BezelArt::Default, true) => BEZEL_GBC_PNG,
+        (BezelArt::Fit3x2, false) => BEZEL_GB_FIT_3X2_PNG,
+        (BezelArt::Fit3x2, true) => BEZEL_GBC_FIT_3X2_PNG,
+        (BezelArt::Integer4x3, false) => BEZEL_GB_INTEGER_4X3_PNG,
+        (BezelArt::Integer4x3, true) => BEZEL_GBC_INTEGER_4X3_PNG,
+        (BezelArt::Fit4x3, false) => BEZEL_GB_FIT_4X3_PNG,
+        (BezelArt::Fit4x3, true) => BEZEL_GBC_FIT_4X3_PNG,
+    }
 }
 
 fn default_bezel_rgba(png: &[u8], kind: BezelArt, w: u32, h: u32) -> Option<Vec<u8>> {

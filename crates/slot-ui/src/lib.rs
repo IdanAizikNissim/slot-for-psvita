@@ -16,7 +16,9 @@ mod checkbox;
 mod clock;
 mod draw;
 mod edit_text;
+mod fit_bezel;
 mod footer;
+mod gba_frame;
 mod guide;
 mod hud;
 mod icon;
@@ -87,10 +89,12 @@ pub use clock::{
 };
 pub use draw::{Canvas, Draw, TexId, OUT_H, OUT_W};
 pub use edit_text::{heading_text_face, stack_name_face};
+pub use fit_bezel::{find_hole, fit_bezel, fitted_default_bezel, fitted_file_bezel};
 pub use footer::{
     draw_corners, draw_footer, draw_kid_icon, draw_wifi_icon, footer_y, kid_icon_by_clock, Printed,
     FOOTER_Y, KID_ICON_PX,
 };
+pub use gba_frame::{gba_frame, gba_frame_colour, GBA_INDIGO};
 pub use guide::{
     cell, fitting_zoom, guide_help_face, mono_font, page_box, Guide, GuideGlyphs, GuideView,
     GUIDE_COLUMNS, GUIDE_HELP_HINT, GUIDE_HELP_TITLE, GUIDE_HINTS, GUIDE_ZOOMS, PAN_COLS,

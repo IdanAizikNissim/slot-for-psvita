@@ -10,6 +10,7 @@ pub mod art;
 pub mod audio;
 pub mod baseos;
 pub mod bezel;
+pub mod bezel_fit;
 pub mod ble;
 pub mod boot_time;
 pub mod bootlogo;

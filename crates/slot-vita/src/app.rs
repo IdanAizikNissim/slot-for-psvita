@@ -215,10 +215,12 @@ pub fn run(root: PathBuf) {
         }
 
         // The Vita sleeps after its idle time (Settings > Power Save); not
-        // during a game, nor while the file server or an art download works.
+        // during a game, nor while the file server or an art download works,
+        // nor while RomM pairing waits on the phone.
         let app = frontend.app();
-        let working =
-            matches!(app.phase(), Phase::Playing { .. }) || app.server_open() || app.art_busy();
+        let working = matches!(app.phase(), Phase::Playing { .. } | Phase::RommPair)
+            || app.server_open()
+            || app.art_busy();
         if working && awake_at.elapsed() >= KEEP_AWAKE_EVERY {
             unsafe { ffi::svs_keep_awake() };
             awake_at = Instant::now();

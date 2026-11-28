@@ -11,7 +11,7 @@ description = "PS Vita platform layer for slot: a staticlib linked into the Vita
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-slot = { path = "../slot", default-features = false }
+slot = { path = "../slot", default-features = false, features = ["romm"] }
 slot-gfx = { path = "../slot-gfx", default-features = false }
 slot-input = { path = "../slot-input" }
 slot-power = { path = "../slot-power" }

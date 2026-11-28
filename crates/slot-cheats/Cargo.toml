@@ -1,0 +1,19 @@
+[package]
+name = "slot-cheats"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["packs"]
+# libretro-database's Game Boy, Game Boy Color and Game Boy Advance cheats
+# (about 370 KiB, CC BY-SA 4.0; see licenses/), linked into the binary.
+packs = []
+
+[dependencies]
+flate2.workspace = true
+slot-store = { path = "../slot-store" }
+
+[dev-dependencies]
+tempfile.workspace = true

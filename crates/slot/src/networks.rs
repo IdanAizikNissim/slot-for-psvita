@@ -37,7 +37,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn plain(label: &str, value: Option<String>) -> Line {
+    pub(crate) fn plain(label: &str, value: Option<String>) -> Line {
         Line {
             label: label.to_string(),
             value,

@@ -950,6 +950,8 @@ pub struct App {
     delete_shot_text: Option<[(TexId, u32, u32); 2]>,
     has_guide: bool,
     guide: Option<(Guide, PathBuf)>,
+    cheats: crate::cheats::GameCheats,
+    cheat_page: Option<crate::cheats::CheatPage>,
     guide_hint_faces: Vec<TexId>,
     guide_help_face: Option<((TexId, u32, u32), TexId)>,
 }
@@ -1175,6 +1177,8 @@ impl App {
             shot_hint_faces: Vec::new(),
             has_guide: false,
             guide: None,
+            cheats: crate::cheats::GameCheats::default(),
+            cheat_page: None,
             guide_hint_faces: Vec::new(),
             guide_help_face: None,
             shot_opens: 0,
@@ -1631,7 +1635,7 @@ impl App {
             Phase::SetClock { .. } => true,
             Phase::QuickMenu { .. } => vertical,
             Phase::Shelf => vertical && self.core_picker.is_none(),
-            Phase::Polaroids { .. } if self.guide.is_some() => true,
+            Phase::Polaroids { .. } if self.cheat_page.is_some() || self.guide.is_some() => true,
             Phase::Polaroids { .. } => match self.shot_viewer.as_ref().map(ShotViewer::mode) {
                 Some(ShotMode::Grid) => true,
                 Some(ShotMode::Zoomed) => false,
@@ -2780,6 +2784,9 @@ impl App {
         if !self.has_guide || self.link_active() {
             hidden.push(QuickRow::Guide);
         }
+        if !self.cheats.offered() || self.link_active() {
+            hidden.push(QuickRow::Cheats);
+        }
         let offer = match self.undo_available(self.now()) {
             true => self.pending.as_ref().map(|(what, _)| what),
             false => None,
@@ -3017,6 +3024,7 @@ impl App {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::PlayScreen
@@ -4869,6 +4877,7 @@ impl App {
             client_id,
             lost_at: None,
         });
+        self.cheats.suspend();
         self.sync_link_badge();
         if self.link_core.is_some() {
             self.joined_link = true;
@@ -6544,6 +6553,7 @@ impl App {
                 Action::FfStart if !self.may_fast_forward() => self.refuse(),
                 _ => {}
             },
+            Phase::Polaroids { .. } if self.cheat_page.is_some() => self.cheats_input(action),
             Phase::Polaroids { .. } if self.guide.is_some() => self.guide_input(action),
             Phase::Polaroids { .. } if self.shot_viewer.is_some() => self.shot_input(action),
             Phase::Polaroids { .. } => match action {
@@ -6713,6 +6723,7 @@ impl App {
             QuickRow::States => self.open_states(),
             QuickRow::Screenshots => self.open_shots(),
             QuickRow::Guide => self.open_guide(),
+            QuickRow::Cheats => self.open_cheats(),
             QuickRow::ExitGame => self.eject(),
             _ => {
                 if let Some(child) = row.child() {
@@ -6877,6 +6888,7 @@ impl App {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::PlayScreen
@@ -7188,6 +7200,7 @@ impl App {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::PlayScreen
@@ -7594,6 +7607,7 @@ impl App {
         }
         self.lock_kid_on_close();
         self.take_eject_write(false);
+        self.cheats.poll();
         if self.name_pending && self.shelf_platform.face.is_some() {
             self.name_pending = false;
             self.shelf_named = Some(self.now());
@@ -8924,6 +8938,10 @@ impl App {
             }
             Phase::Playing { .. } if below && !self.ds_seated() => self.draw_background(out),
             Phase::Playing { .. } => self.push_game(out),
+            Phase::Polaroids { .. } if self.cheat_page.is_some() => {
+                self.push_game(out);
+                self.draw_cheats(out);
+            }
             Phase::Polaroids { .. } if self.guide.is_some() => {
                 if let Some((g, _)) = &self.guide {
                     g.draw(
@@ -11239,6 +11257,7 @@ impl App {
         };
         let row = self.album_row();
         self.shut_guide();
+        self.cheat_page = None;
         self.shot_viewer = None;
         if std::mem::take(&mut self.states_from_menu) {
             self.in_game_menu = Some(row);
@@ -14613,6 +14632,15 @@ impl App {
                     message: None,
                 })
             }
+            Phase::Polaroids { .. } => self.cheat_page.map(|page| {
+                let count = self.cheats.rows(page).len();
+                let shown = slot_ui::net_window(self.canvas(), count, page.row);
+                NetScreen {
+                    lines: self.cheats.lines(page, shown),
+                    selected: page.row,
+                    message: None,
+                }
+            }),
             _ => None,
         }
     }
@@ -14713,6 +14741,7 @@ impl App {
             message: self.net_message,
             pointer: self.quick_menu_faces.as_ref().map(|f| f.pointer),
             ground: self.menu_ground(),
+            over_game: false,
             canvas: self.canvas(),
         }
         .draw(out);
@@ -15818,6 +15847,7 @@ impl App {
         let cart = std::mem::take(cart);
         let row = self.album_row();
         self.shut_guide();
+        self.cheat_page = None;
         self.polaroids = None;
         self.shot_viewer = None;
         self.delete_prompt = false;
@@ -15892,6 +15922,115 @@ impl App {
             return None;
         };
         slot_store::find_guide(root, cart.platform, &cart.stem)
+    }
+
+    /// A game started: its cheats (the `cheats` feature) are read and
+    /// handed to the core, and its cheat files looked up.
+    pub fn start_cheats(&mut self) {
+        self.cheats = crate::cheats::GameCheats::default();
+        self.cheat_page = None;
+        if !cfg!(feature = "cheats") || self.link_active() || self.link_player().is_some() {
+            return;
+        }
+        let (Some(root), Some(cart)) = (self.root.clone(), self.seated_cart()) else {
+            return;
+        };
+        let (platform, rom, stem) = (cart.platform, cart.rom.clone(), cart.stem.clone());
+        self.cheats = crate::cheats::GameCheats::start(&root, platform, self.core, &rom, &stem);
+    }
+
+    /// Cheat codes for the session to hand to the core.
+    pub fn take_cheats(&mut self) -> Option<Vec<String>> {
+        self.cheats.take_pending()
+    }
+
+    fn open_cheats(&mut self) {
+        if self.link_active() || !self.cheats.offered() {
+            return self.refuse();
+        }
+        let Phase::Playing { cart } = &mut self.phase else {
+            return;
+        };
+        let cart = std::mem::take(cart);
+        self.states_from_menu = self.in_game_menu.take().is_some();
+        self.cheat_page = Some(self.cheats.first_page());
+        self.phase = Phase::Polaroids { cart };
+    }
+
+    fn cheats_input(&mut self, action: Action) {
+        use crate::cheats::{CheatPage, CheatRow};
+        let Some(page) = self.cheat_page else {
+            return;
+        };
+        let rows = self.cheats.rows(page);
+        let n = rows.len().max(1);
+        let row = rows.get(page.row).copied();
+        let to = match action {
+            Action::GbaDown(Btn::Up) => CheatPage {
+                row: (page.row + n - 1) % n,
+                ..page
+            },
+            Action::GbaDown(Btn::Down) => CheatPage {
+                row: (page.row + 1) % n,
+                ..page
+            },
+            Action::GbaDown(Btn::L1) | Action::PreviousShelf => self.cheats.switch(page, false),
+            Action::GbaDown(Btn::R1) | Action::NextShelf => self.cheats.switch(page, true),
+            Action::GbaDown(b @ (Btn::Left | Btn::Right | Btn::A))
+                if row == Some(CheatRow::File) =>
+            {
+                self.cheats.switch(page, b != Btn::Left)
+            }
+            Action::GbaDown(Btn::Left | Btn::Right | Btn::A) => {
+                if let Err(e) = self.cheats.toggle(page) {
+                    eprintln!("slot: cheats: {e}");
+                    self.refuse();
+                }
+                // All Cheats Off goes once nothing is on.
+                let last = self.cheats.rows(page).len().saturating_sub(1);
+                CheatPage {
+                    row: page.row.min(last),
+                    ..page
+                }
+            }
+            Action::GbaDown(Btn::B) | Action::QuickMenu => return self.close_polaroids(),
+            _ => return,
+        };
+        self.cheat_page = Some(to);
+    }
+
+    fn draw_cheats(&self, out: &mut Vec<Draw>) {
+        let Some(page) = self.cheat_page else {
+            return;
+        };
+        slot_ui::NetworkList {
+            lines: &self.net_lines,
+            icons: self.net_icons,
+            selected: page.row,
+            message: None,
+            pointer: self.quick_menu_faces.as_ref().map(|f| f.pointer),
+            ground: None,
+            over_game: true,
+            canvas: self.canvas(),
+        }
+        .draw(out);
+        slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, 1.0, out);
+        slot_ui::draw_corners(
+            self.canvas(),
+            self.gauge(),
+            self.hud_bolt,
+            self.shelf_clock,
+            out,
+        );
+        let Some(faces) = &self.quick_menu_faces else {
+            return;
+        };
+        let [back, change, ..] = match self.light() {
+            true => faces.legend_light,
+            false => faces.legend,
+        };
+        self.draw_side_legend(back, false, self.legend_y(), out);
+        self.draw_side_legend(change, true, self.legend_y(), out);
     }
 
     fn open_guide(&mut self) {
@@ -15997,6 +16136,9 @@ impl App {
     fn album_row(&self) -> QuickRow {
         if self.guide.is_some() {
             return QuickRow::Guide;
+        }
+        if self.cheat_page.is_some() {
+            return QuickRow::Cheats;
         }
         match self.shot_viewer {
             Some(_) => QuickRow::Screenshots,

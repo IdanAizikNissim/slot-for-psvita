@@ -10,6 +10,8 @@ default = ["host"]
 host = ["dep:winit", "dep:cpal", "dep:gilrs", "slot-gfx/host"]
 device = ["slot-gfx/device"]
 romm = []
+# Game menu > Cheats, with libretro-database's cheat packs (slot-cheats).
+cheats = ["slot-cheats/packs"]
 nds = ["slot-store/nds", "slot-ui/nds"]
 
 [dependencies]
@@ -17,6 +19,7 @@ slot-gfx = { path = "../slot-gfx", default-features = false }
 slot-input = { path = "../slot-input" }
 slot-power = { path = "../slot-power" }
 slot-retro = { path = "../slot-retro" }
+slot-cheats = { path = "../slot-cheats", default-features = false }
 slot-store = { path = "../slot-store" }
 slot-ui = { path = "../slot-ui" }
 winit = { workspace = true, optional = true }

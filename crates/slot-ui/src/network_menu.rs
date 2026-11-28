@@ -6,8 +6,8 @@ use crate::icon::symbols_font;
 use crate::plate::UndoFace;
 use crate::power_menu::{MENU_H, MENU_INK, MENU_PAD};
 use crate::quick_menu::{
-    draw_menu_ground, legend_y, visible_rows, DIM_INK, POINTER_BLEED, POINTER_GAP, QUICK_EDGE,
-    QUICK_LABEL_X, QUICK_PITCH, QUICK_VALUE_GAP, SCROLL_INSET, SCROLL_W, TYPE_DROP,
+    draw_menu_ground, legend_y, visible_rows, DIM_INK, GAME_SCRIM, POINTER_BLEED, POINTER_GAP,
+    QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VALUE_GAP, SCROLL_INSET, SCROLL_W, TYPE_DROP,
     VALUE_MIN_SCALE,
 };
 use crate::slot_chrome::MOUTH_H;
@@ -35,6 +35,9 @@ pub struct NetworkList<'a> {
     pub message: Option<NetFace>,
     pub pointer: Option<NetFace>,
     pub ground: Option<crate::MenuGround>,
+    /// Drawn over a paused game (the in-game Cheats page): the game shows
+    /// through a scrim instead of the menu's ground.
+    pub over_game: bool,
     pub canvas: Canvas,
 }
 
@@ -185,7 +188,16 @@ fn push(out: &mut Vec<Draw>, (tex, w, h): NetFace, x: f32, y: f32) {
 
 impl NetworkList<'_> {
     pub fn draw(&self, out: &mut Vec<Draw>) {
-        draw_menu_ground(self.canvas, self.ground, out);
+        match self.over_game {
+            true => out.push(Draw::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: self.canvas.w,
+                h: self.canvas.h - MOUTH_H,
+                colour: [0.0, 0.0, 0.0, GAME_SCRIM],
+            }),
+            false => draw_menu_ground(self.canvas, self.ground, out),
+        }
         let pad = MENU_PAD as f32;
         let right = self.canvas.w - QUICK_EDGE;
         let count = self.lines.len() + self.message.is_some() as usize;

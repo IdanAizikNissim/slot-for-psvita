@@ -21,7 +21,7 @@ Upstream changes are kept small and opt-in, so this branch can follow slot.
 - **Pick up where you left off.** Battery saves, save states with thumbnails, a resume point per game, rewind and fast-forward.
 - **Built for the Vita screen.** The interface runs at the native 960×544, and GBA games are shown at a sharp 3×.
 - **Copy games from your phone or computer.** **Tools → Gamebit** serves slot.'s web page over Wi-Fi: scan the QR code, then upload games, saves and art from a browser.
-- **RomM.** Pair with your [RomM](https://romm.app) server and send games to the Vita from it.
+- **RomM.** Pair with your [RomM](https://romm.app) server (5.4 or later) and send games to the Vita from it.
 - **Uses the Vita's own settings.** The clock and time zone come from the system (in-game clocks such as Pokémon's follow it), and Wi-Fi is the connection you set up in the Vita's Settings.
 - **Quick to start.** About four seconds to the shelf once its caches are warm.
 
@@ -67,9 +67,9 @@ The shelf also follows your finger:
 
 ## Status
 
-Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, the shelf's touch gestures, and Gamebit (browsing, uploading, renaming and deleting files from a computer).
+Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, the shelf's touch gestures, Gamebit (browsing, uploading, renaming and deleting files from a computer), and RomM 5.4 (pairing over HTTP and over HTTPS with a self-signed certificate, receiving games sent from RomM, and disconnecting).
 
-RomM pairing is built in, but so far only tried against an unreachable server: settings save, and a failed connection says so. Pairing with a real RomM server is untested.
+RomM needs version 5.4 or later. If your server uses a self-signed certificate, turn on **Accept Self-Signed** before pairing; otherwise slot. reports that it can't reach the server. Games sent from RomM arrive as wrapped carts on their system's shelf, and slot. only fetches them when no game is running.
 
 Not ported yet: link cable and wireless play, and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, slot.-managed Wi-Fi). The PlayStation TV is untested.
 

@@ -596,3 +596,34 @@ fn picking_a_new_city_moves_the_cart_clock_with_it() {
         zone.offset_min(1_700_000_000)
     );
 }
+
+#[test]
+fn a_system_owned_clock_skips_the_clock_page_and_keeps_its_zone() {
+    let d = tmp_root_with_carts(&["Emerald"]);
+    let athens = Zone::parse("Europe/Athens").expect("Athens is a city");
+    let mut a = App::boot(d.path());
+    assert!(matches!(a.phase(), Phase::SetClock { .. }));
+
+    a.adopt_system_zone(athens);
+    assert!(
+        !matches!(a.phase(), Phase::SetClock { .. }),
+        "still asking for a clock the system owns"
+    );
+    let saved = read_slot_state(d.path());
+    assert!(saved.clock_set);
+    assert_eq!(saved.zone, athens);
+    assert!(!matches!(
+        App::boot(d.path()).phase(),
+        Phase::SetClock { .. }
+    ));
+}
+
+#[test]
+fn a_system_owned_clock_hides_date_and_time() {
+    let d = tmp_root_with_carts(&["Emerald"]);
+    let mut a = App::boot(d.path());
+    a.confirm_clock();
+    assert!(!a.hidden_rows().contains(&QuickRow::DateTime));
+    a.adopt_system_zone(Zone::default());
+    assert!(a.hidden_rows().contains(&QuickRow::DateTime));
+}

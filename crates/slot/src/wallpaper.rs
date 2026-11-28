@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex;
 use std::thread;
+use std::time::{Duration, Instant};
 
 pub struct LoadedWallpaper {
     pub name: String,
@@ -78,7 +81,69 @@ pub fn give(root: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+static LAZY: AtomicBool = AtomicBool::new(false);
+/// How old a lazy listing may get before a background refresh.
+const RELIST: Duration = Duration::from_secs(3);
+
+/// List Wallpapers/ off the main thread. The shelf asks for the listing every
+/// frame; on the PS Vita each listing reaches the memory card, and while a
+/// game's ROM or resume state is being read or written it waited behind
+/// them for up to 1.3 s. Lazily, `list` answers with the last listing and
+/// refreshes it in the background when it is older than RELIST, so new
+/// wallpapers still show up within seconds.
+pub fn list_lazily() {
+    LAZY.store(true, Ordering::Relaxed);
+}
+
+struct Listing {
+    root: PathBuf,
+    files: Vec<String>,
+    at: Instant,
+    refreshing: bool,
+}
+
+static LISTING: Mutex<Option<Listing>> = Mutex::new(None);
+
 pub fn list(root: &Path) -> Vec<String> {
+    if !LAZY.load(Ordering::Relaxed) {
+        return list_now(root);
+    }
+    let mut listing = LISTING.lock().unwrap_or_else(|e| e.into_inner());
+    match listing.as_mut() {
+        Some(l) if l.root == root => {
+            if l.at.elapsed() >= RELIST && !l.refreshing {
+                l.refreshing = true;
+                let root = root.to_path_buf();
+                let spawned =
+                    thread::Builder::new()
+                        .name("slot-wallpapers".into())
+                        .spawn(move || {
+                            let files = list_now(&root);
+                            let mut listing = LISTING.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(l) = listing.as_mut().filter(|l| l.root == root) {
+                                (l.files, l.at, l.refreshing) = (files, Instant::now(), false);
+                            }
+                        });
+                if spawned.is_err() {
+                    l.refreshing = false;
+                }
+            }
+            l.files.clone()
+        }
+        _ => {
+            let files = list_now(root);
+            *listing = Some(Listing {
+                root: root.to_path_buf(),
+                files: files.clone(),
+                at: Instant::now(),
+                refreshing: false,
+            });
+            files
+        }
+    }
+}
+
+fn list_now(root: &Path) -> Vec<String> {
     let mut files = pngs(&root.join("Wallpapers"));
     files.sort_by(|a, b| {
         a.to_lowercase()

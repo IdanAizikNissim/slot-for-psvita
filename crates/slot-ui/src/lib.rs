@@ -1,5 +1,5 @@
 mod art;
-pub use art::{cover, cover_bytes, decode_png_bytes};
+pub use art::{cache_scaled_art_in, cover, cover_bytes, decode_png_bytes, kept_image};
 mod bitmaps;
 pub use bitmaps::{
     link_port, link_port_light, slot_back, slot_back_light, slot_front, slot_front_light,

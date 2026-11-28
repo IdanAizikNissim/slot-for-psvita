@@ -951,7 +951,12 @@ impl Frontend {
 
     fn step_print_stage(&mut self, compositor: &mut Compositor) {
         let app = self.session.app();
-        if !self.print_stage_asked && (matches!(app.phase(), Phase::Shelf) || app.server_open()) {
+        // The stage is the Wi-Fi file server's art; none where there is no server.
+        let no_server = app.platform_hides(slot_ui::QuickRow::Server);
+        if !self.print_stage_asked
+            && !no_server
+            && (matches!(app.phase(), Phase::Shelf) || app.server_open())
+        {
             self.print_stage_asked = true;
             let (tx, rx) = std::sync::mpsc::channel();
             let spawned = std::thread::Builder::new()

@@ -170,6 +170,32 @@ impl Drop for CartFaces {
     }
 }
 
+/// A face as it was last made for this cart, when the platform keeps scaled
+/// art on the card (slot_ui::cache_scaled_art_in; the PS Vita, where making
+/// the shelf's faces took 1.5 s of every boot). Faces depend on the cart's
+/// fields, its ROM header (shell shape) and its label file, and on how this
+/// build draws them.
+fn kept(cart: &Cart, kind: &[u8], make: impl Fn() -> CartFace) -> CartFace {
+    let build = crate::build_info::Build::current();
+    let described = format!("{cart:?}");
+    let mut files: Vec<&Path> = vec![&cart.rom];
+    files.extend(cart.label.as_deref());
+    let inputs: [&[u8]; 5] = [
+        kind,
+        described.as_bytes(),
+        build.version.as_bytes(),
+        build.hash.as_bytes(),
+        build.date.as_bytes(),
+    ];
+    match slot_ui::kept_image(&inputs, &files, || {
+        let f = make();
+        Some((f.rgba, f.w, f.h))
+    }) {
+        Some((rgba, w, h)) => CartFace { rgba, w, h },
+        None => make(),
+    }
+}
+
 fn work(queue: &Shared, outbox: &Sender<Built>, root: &Path) {
     let (lock, wake) = &**queue;
     loop {
@@ -186,8 +212,11 @@ fn work(queue: &Shared, outbox: &Sender<Built>, root: &Path) {
             }
         };
         slot_store::header_index::verify(&cart.rom);
-        let face = cart_face_with(&cart, label_art(root, &cart));
-        let interior = shows_interior(&cart).then(|| cart_interior(&cart));
+        let face = kept(&cart, b"face", || {
+            cart_face_with(&cart, label_art(root, &cart))
+        });
+        let interior =
+            shows_interior(&cart).then(|| kept(&cart, b"interior", || cart_interior(&cart)));
         if outbox.send((key, face, interior)).is_err() {
             return;
         }

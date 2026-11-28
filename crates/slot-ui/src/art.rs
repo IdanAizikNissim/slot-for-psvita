@@ -1,13 +1,158 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
+use std::time::UNIX_EPOCH;
 
 pub fn cover(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
-    let (src, sw, sh) = decode(path)?;
-    cover_rgba(&src, sw, sh, w, h)
+    cached(file_key(path), w, h, || {
+        let (src, sw, sh) = decode(path)?;
+        cover_rgba(&src, sw, sh, w, h)
+    })
 }
 
 pub fn cover_bytes(bytes: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
-    let (src, sw, sh) = decode_png_bytes(bytes)?;
-    cover_rgba(&src, sw, sh, w, h)
+    cached(Some(fnv1a(bytes, FNV_OFFSET)), w, h, || {
+        let (src, sw, sh) = decode_png_bytes(bytes)?;
+        cover_rgba(&src, sw, sh, w, h)
+    })
+}
+
+static SCALED_CACHE: OnceLock<PathBuf> = OnceLock::new();
+/// Scaled images kept on the card; the oldest go first past this.
+const SCALED_CACHE_FILES: usize = 24;
+
+/// Keep what `cover` and `cover_bytes` produce in `dir` as raw RGBA, so later
+/// boots read it back instead of decoding and resampling again. Off unless a
+/// platform asks: the PS Vita's 960x544 panel gets no use from the 720x480
+/// reference grounds, and rescaling them and the wallpaper on its 444 MHz
+/// cores cost about 4 s of every boot.
+pub fn cache_scaled_art_in(dir: PathBuf) {
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = SCALED_CACHE.set(dir);
+}
+
+fn cached(
+    key: Option<u64>,
+    w: u32,
+    h: u32,
+    make: impl FnOnce() -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let (Some(dir), Some(key)) = (SCALED_CACHE.get(), key) else {
+        return make();
+    };
+    let path = dir.join(format!("{key:016x}-{w}x{h}.rgba"));
+    let size = w as usize * h as usize * 4;
+    if let Ok(rgba) = std::fs::read(&path) {
+        if rgba.len() == size {
+            return Some(rgba);
+        }
+    }
+    let rgba = make()?;
+    static WRITES: AtomicU32 = AtomicU32::new(0);
+    let tmp = path.with_extension(format!("{}.tmp", WRITES.fetch_add(1, Ordering::Relaxed)));
+    if std::fs::write(&tmp, &rgba).is_ok() {
+        let _ = std::fs::remove_file(&path);
+        if std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    trim(dir, "rgba", SCALED_CACHE_FILES);
+    Some(rgba)
+}
+
+/// Keep the newest `keep` files with this extension.
+fn trim(dir: &Path, extension: &str, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == extension))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    if files.len() <= keep {
+        return;
+    }
+    files.sort();
+    for (_, path) in &files[..files.len() - keep] {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Faces and other made images kept on the card; the oldest go first past
+/// this (a GBA cart face is about 0.4 MB).
+const KEPT_IMAGES: usize = 160;
+
+/// Keep an image made from `inputs` and the current contents of `files` in
+/// the scaled-art cache (see `cache_scaled_art_in`), whatever its size, so a
+/// later ask with the same inputs reads it back instead of making it again.
+/// Without a cache directory it just makes the image.
+pub fn kept_image(
+    inputs: &[&[u8]],
+    files: &[&Path],
+    make: impl FnOnce() -> Option<(Vec<u8>, u32, u32)>,
+) -> Option<(Vec<u8>, u32, u32)> {
+    let Some(dir) = SCALED_CACHE.get() else {
+        return make();
+    };
+    let mut key = FNV_OFFSET;
+    for input in inputs {
+        key = fnv1a(&(input.len() as u64).to_le_bytes(), key);
+        key = fnv1a(input, key);
+    }
+    for file in files {
+        key = fnv1a(&file_key(file).unwrap_or(0).to_le_bytes(), key);
+    }
+    let path = dir.join(format!("{key:016x}.img"));
+    if let Ok(bytes) = std::fs::read(&path) {
+        if let Some(image) = unpack_image(&bytes) {
+            return Some(image);
+        }
+    }
+    let (rgba, w, h) = make()?;
+    let mut bytes = Vec::with_capacity(12 + rgba.len());
+    bytes.extend_from_slice(IMAGE_MAGIC);
+    bytes.extend_from_slice(&w.to_le_bytes());
+    bytes.extend_from_slice(&h.to_le_bytes());
+    bytes.extend_from_slice(&rgba);
+    static WRITES: AtomicU32 = AtomicU32::new(0);
+    let tmp = path.with_extension(format!("{}.tmp", WRITES.fetch_add(1, Ordering::Relaxed)));
+    if std::fs::write(&tmp, &bytes).is_ok() {
+        let _ = std::fs::remove_file(&path);
+        if std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    trim(dir, "img", KEPT_IMAGES);
+    Some((rgba, w, h))
+}
+
+const IMAGE_MAGIC: &[u8; 4] = b"SLI1";
+
+fn unpack_image(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let rest = bytes.strip_prefix(IMAGE_MAGIC)?;
+    let w = u32::from_le_bytes(rest.get(0..4)?.try_into().ok()?);
+    let h = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?);
+    let rgba = rest.get(8..)?;
+    (rgba.len() == w as usize * h as usize * 4).then(|| (rgba.to_vec(), w, h))
+}
+
+/// A file is known by where it is, how long it is and when it last changed.
+fn file_key(path: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(path).ok()?;
+    let changed = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let key = fnv1a(path.to_string_lossy().as_bytes(), FNV_OFFSET);
+    let key = fnv1a(&meta.len().to_le_bytes(), key);
+    Some(fnv1a(&changed.as_nanos().to_le_bytes(), key))
+}
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+fn fnv1a(bytes: &[u8], mut hash: u64) -> u64 {
+    for b in bytes {
+        hash = (hash ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 pub(crate) fn cover_rgba(src: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Option<Vec<u8>> {

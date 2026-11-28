@@ -31,8 +31,12 @@ pub fn bezel_face(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
 }
 
 pub fn game_bezel_face(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
-    let (src, sw, sh) = art::decode(path)?;
-    panel_bezel(&src, (sw, sh), (w, h), false)
+    let size = [w.to_le_bytes(), h.to_le_bytes()].concat();
+    art::kept_image(&[b"game bezel", &size], &[path], || {
+        let (src, sw, sh) = art::decode(path)?;
+        Some((panel_bezel(&src, (sw, sh), (w, h), false)?, w, h))
+    })
+    .map(|(rgba, ..)| rgba)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,6 +58,17 @@ pub fn default_game_bezel_face(colour: bool, kind: BezelArt, w: u32, h: u32) -> 
         (BezelArt::Fit4x3, false) => BEZEL_GB_FIT_4X3_PNG,
         (BezelArt::Fit4x3, true) => BEZEL_GBC_FIT_4X3_PNG,
     };
+    let size = [w.to_le_bytes(), h.to_le_bytes()].concat();
+    let kind_name = format!("{kind:?}");
+    art::kept_image(
+        &[b"default bezel", kind_name.as_bytes(), &size, png],
+        &[],
+        || Some((default_bezel_rgba(png, kind, w, h)?, w, h)),
+    )
+    .map(|(rgba, ..)| rgba)
+}
+
+fn default_bezel_rgba(png: &[u8], kind: BezelArt, w: u32, h: u32) -> Option<Vec<u8>> {
     let (src, sw, sh) = art::decode_png_bytes(png)?;
     match kind {
         BezelArt::Default => panel_bezel(&src, (sw, sh), (w, h), true),

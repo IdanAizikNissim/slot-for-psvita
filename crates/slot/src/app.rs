@@ -696,6 +696,12 @@ pub struct App {
     root: Option<PathBuf>,
     state: SlotState,
     left_stick: bool,
+    /// The OS owns the clock and its zone (adopt_system_zone), so the
+    /// Date & Time page has nothing to set.
+    system_clock: bool,
+    /// Rows for hardware or services this platform does not have
+    /// (hide_for_platform).
+    platform_hidden: Vec<QuickRow>,
     controls: Controls,
     capture: Option<BindCapture>,
     plugged_face: Option<TexId>,
@@ -1231,6 +1237,8 @@ impl App {
             root: None,
             state: SlotState::default(),
             left_stick: false,
+            system_clock: false,
+            platform_hidden: Vec::new(),
             controls: Controls::default(),
             capture: None,
             plugged_face: None,
@@ -2739,6 +2747,7 @@ impl App {
         if !self.has_states || self.link_active() {
             hidden.push(QuickRow::States);
         }
+        hidden.extend(&self.platform_hidden);
         if !self.has_shots || self.link_active() {
             hidden.push(QuickRow::Screenshots);
         }
@@ -3126,6 +3135,41 @@ impl App {
 
     pub fn kid_prompt(&self) -> Option<KidMode> {
         self.kid_prompt
+    }
+
+    /// For platforms whose OS owns the clock and its time zone (the PS
+    /// Vita): take the zone from the system instead of asking for it, so the
+    /// cores' localtime() matches the system clock, skip the first-boot
+    /// clock page and hide Date & Time from the quick menu.
+    pub fn adopt_system_zone(&mut self, zone: slot_store::Zone) {
+        self.system_clock = true;
+        tell_libc_the_zone(zone);
+        if self.state.zone == zone && self.state.clock_set {
+            return;
+        }
+        self.state.zone = zone;
+        self.state.clock_set = true;
+        self.persist();
+        if matches!(
+            self.phase,
+            Phase::SetClock {
+                from_menu: false,
+                ..
+            }
+        ) {
+            self.start();
+        }
+    }
+
+    /// Settings rows this platform has no use for (no lid, no rumble motor,
+    /// Wi-Fi managed by the OS, ...), hidden from every menu.
+    pub fn hide_for_platform(&mut self, rows: &[QuickRow]) {
+        self.platform_hidden = rows.to_vec();
+    }
+
+    /// Whether this platform has no use for `row` (hide_for_platform).
+    pub fn platform_hides(&self, row: QuickRow) -> bool {
+        self.platform_hidden.contains(&row)
     }
 
     pub fn unlock_kid_mode(&mut self) {
@@ -3789,6 +3833,10 @@ impl App {
         if !self.left_stick {
             hidden.push(QuickRow::LeftStick);
         }
+        if self.system_clock {
+            hidden.push(QuickRow::DateTime);
+        }
+        hidden.extend(&self.platform_hidden);
         if !self.server_allowed() {
             hidden.push(QuickRow::Server);
         }

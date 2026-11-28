@@ -47,7 +47,7 @@ The Vita has no Menu button and no L2/R2, so the touch surfaces stand in for the
 | **L** / **R** (on the shelf) | Previous / next shelf |
 | **START** (on the shelf) | Choose the core for a game |
 | **SELECT** (on the shelf) | Cart Studio |
-| Tap the **front screen** | slot. menu (in a game: resume, states, settings, exit) |
+| Tap the **front screen** | slot. menu (on the shelf, tap the slot at the bottom; in a game: resume, states, settings, exit) |
 | Hold the **rear touchpad, left half** | Rewind |
 | Hold the **rear touchpad, right half** | Fast-forward |
 | **SELECT + R** / **SELECT + L** | Save state / load state |
@@ -55,9 +55,17 @@ The Vita has no Menu button and no L2/R2, so the touch surfaces stand in for the
 
 In games, ○ is the Game Boy's A and × is its B, keeping their positions; L and R are the GBA's shoulder buttons. Shortcuts can be changed in **Controls**.
 
+The shelf also follows your finger:
+
+- **Swipe** to move along the shelf; a quick flick keeps it sliding, and a touch stops it.
+- **Tap** a cart at the side to bring it to the middle; tap the middle cart, or **push it down**, to insert it.
+- **Pull** a cart **up** to choose its core, or **hold** it to open Cart Studio.
+
+**Gameplay → Touch Shelf** turns this off, and then a tap anywhere opens the menu again.
+
 ## Status
 
-Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, and fetching labels over Wi-Fi.
+Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, and the shelf's touch gestures.
 
 Not ported yet: link cable and wireless play, RomM, the Wi-Fi file server and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, slot.-managed Wi-Fi). The PlayStation TV is untested.
 

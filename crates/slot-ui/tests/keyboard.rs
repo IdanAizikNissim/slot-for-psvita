@@ -419,3 +419,16 @@ fn a_refusal_reads_brighter_and_larger_than_a_hint() {
     assert!(brightest(&a) > brightest(&h));
     assert!(a.w > h.w);
 }
+
+#[test]
+fn a_secret_field_shows_dots_but_keeps_the_text() {
+    let mut kb = Keyboard::new(Layout::General, "Password", None, "").secret();
+    kb.press(Btn::A);
+    kb.press(Btn::A);
+    assert!(kb.is_secret());
+    assert_eq!(kb.text().chars().count(), 2);
+    assert_eq!(kb.shown_text(), "\u{2022}\u{2022}");
+    assert_ne!(kb.text(), kb.shown_text());
+    let plain = Keyboard::new(Layout::General, "Name", None, "ab");
+    assert_eq!(plain.shown_text(), "ab");
+}

@@ -141,6 +141,8 @@ pub fn run(root: PathBuf) {
         ports: slot::server::PORTS.to_vec(),
         responder: |_| None,
     });
+    // RetroAchievements: signed in from Tools > RetroAchievements.
+    frontend.app_mut().start_achievements();
     frontend.app_mut().hide_for_platform(&VITA_HIDDEN);
     // No upstream bezel art fits 960x544: black bars, and bezels (a
     // generated frame for GBA) fitted around the picture.

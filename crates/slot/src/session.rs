@@ -668,7 +668,8 @@ impl Session {
         let resume = self.app.card_read("resume", loaded.resume);
         let (sav_unread, resume_unread) = (sav.is_none(), resume.is_none());
         let (core, rom, sav, resume) = (
-            loaded.opened.core,
+            self.app
+                .track_achievements(loaded.opened.core, loaded.platform),
             loaded.rom,
             sav.flatten(),
             resume.flatten(),

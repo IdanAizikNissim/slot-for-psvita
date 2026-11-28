@@ -623,6 +623,7 @@ fn tools_holds_the_online_tools() {
         [
             QuickRow::Server,
             QuickRow::Romm,
+            QuickRow::Achievements,
             QuickRow::FetchArt,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt,
@@ -633,6 +634,7 @@ fn tools_holds_the_online_tools() {
         [
             "Gamebit",
             "RomM",
+            "RetroAchievements",
             "Fetch Missing Art",
             #[cfg(feature = "nds")]
             "Fetch Box Art",
@@ -647,8 +649,10 @@ fn tools_holds_the_online_tools() {
     let (_d, mut a, _) = on_carousel();
     common::connect(&mut a);
     for row in QuickRow::NETWORK {
-        let shown =
-            (row != QuickRow::Romm || cfg!(feature = "romm")) && row.label() != "Fetch Box Art";
+        // RetroAchievements shows once a platform turns it on.
+        let shown = (row != QuickRow::Romm || cfg!(feature = "romm"))
+            && row != QuickRow::Achievements
+            && row.label() != "Fetch Box Art";
         assert_eq!(!a.hidden_rows().contains(&row), shown, "{row:?}");
     }
 }

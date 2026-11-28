@@ -482,6 +482,21 @@ pub enum KeyboardFor {
     RommServer,
     RommPort,
     Nickname,
+    RaUsername,
+    RaPassword,
+}
+
+/// Where the Achievements page's rows begin, under its heading.
+const RA_LIST_TOP: f32 = 70.0;
+/// How long a banner takes to slide in or out.
+const RA_SLIDE_MS: f32 = 300.0;
+
+/// An achievement banner: what it says, its face once the frontend has
+/// drawn it, and when it began to show.
+pub struct RaBanner {
+    pub banner: crate::achievements::Banner,
+    pub face: Option<(TexId, u32, u32)>,
+    pub since: Option<Millis>,
 }
 
 pub struct NetLegends {
@@ -766,6 +781,7 @@ pub struct App {
     quick_wallpaper_faces: Option<[(TexId, u32, u32); 2]>,
     quick_network_faces: Option<[(TexId, u32, u32); 2]>,
     quick_romm_faces: [Option<[(TexId, u32, u32); 2]>; 4],
+    quick_ra_faces: [Option<[(TexId, u32, u32); 2]>; 4],
     quick_kid_shelf_faces: Option<[(TexId, u32, u32); 2]>,
     quick_nickname_faces: Option<[(TexId, u32, u32); 2]>,
     kid_faces: Vec<(TexId, u32, u32)>,
@@ -950,6 +966,15 @@ pub struct App {
     delete_shot_text: Option<[(TexId, u32, u32); 2]>,
     has_guide: bool,
     guide: Option<(Guide, PathBuf)>,
+    ra: crate::achievements::Ra,
+    /// The game's Achievements page: its selected row.
+    ra_list: Option<usize>,
+    ra_list_cache: Option<crate::achievements::GameList>,
+    ra_list_at: Millis,
+    ra_row_faces: Vec<(TexId, u32, u32)>,
+    ra_header_face: Option<(TexId, u32, u32)>,
+    ra_banner: Option<RaBanner>,
+    ra_sync_face: Option<(TexId, u32, u32)>,
     cheats: crate::cheats::GameCheats,
     cheat_page: Option<crate::cheats::CheatPage>,
     guide_hint_faces: Vec<TexId>,
@@ -1177,6 +1202,14 @@ impl App {
             shot_hint_faces: Vec::new(),
             has_guide: false,
             guide: None,
+            ra: crate::achievements::Ra::default(),
+            ra_list: None,
+            ra_list_cache: None,
+            ra_list_at: 0,
+            ra_row_faces: Vec::new(),
+            ra_header_face: None,
+            ra_banner: None,
+            ra_sync_face: None,
             cheats: crate::cheats::GameCheats::default(),
             cheat_page: None,
             guide_hint_faces: Vec::new(),
@@ -1316,6 +1349,7 @@ impl App {
             quick_wallpaper_faces: None,
             quick_network_faces: None,
             quick_romm_faces: [None; 4],
+            quick_ra_faces: [None; 4],
             quick_kid_shelf_faces: None,
             quick_nickname_faces: None,
             kid_faces: Vec::new(),
@@ -1635,7 +1669,11 @@ impl App {
             Phase::SetClock { .. } => true,
             Phase::QuickMenu { .. } => vertical,
             Phase::Shelf => vertical && self.core_picker.is_none(),
-            Phase::Polaroids { .. } if self.cheat_page.is_some() || self.guide.is_some() => true,
+            Phase::Polaroids { .. }
+                if self.cheat_page.is_some() || self.ra_list.is_some() || self.guide.is_some() =>
+            {
+                true
+            }
             Phase::Polaroids { .. } => match self.shot_viewer.as_ref().map(ShotViewer::mode) {
                 Some(ShotMode::Grid) => true,
                 Some(ShotMode::Zoomed) => false,
@@ -2787,6 +2825,9 @@ impl App {
         if !self.cheats.offered() || self.link_active() {
             hidden.push(QuickRow::Cheats);
         }
+        if self.ra_list_cache.is_none() || self.link_active() {
+            hidden.push(QuickRow::GameAchievements);
+        }
         let offer = match self.undo_available(self.now()) {
             true => self.pending.as_ref().map(|(what, _)| what),
             false => None,
@@ -3025,6 +3066,14 @@ impl App {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::Achievements
+            | QuickRow::RaAccount
+            | QuickRow::RaStatus
+            | QuickRow::RaSignOut
+            | QuickRow::RaUsername
+            | QuickRow::RaPassword
+            | QuickRow::RaSignIn
+            | QuickRow::GameAchievements
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::PlayScreen
@@ -3110,6 +3159,10 @@ impl App {
 
     pub fn set_quick_romm_faces(&mut self, faces: [Option<[(TexId, u32, u32); 2]>; 4]) {
         self.quick_romm_faces = faces;
+    }
+
+    pub fn set_quick_ra_faces(&mut self, faces: [Option<[(TexId, u32, u32); 2]>; 4]) {
+        self.quick_ra_faces = faces;
     }
 
     pub fn set_quick_kid_shelf_faces(&mut self, dim: (TexId, u32, u32), lit: (TexId, u32, u32)) {
@@ -3874,6 +3927,17 @@ impl App {
         if cfg!(feature = "nds") || self.kid_locked() {
             hidden.push(QuickRow::Nickname);
         }
+        if !self.ra.on() {
+            hidden.push(QuickRow::Achievements);
+        }
+        hidden.extend(match self.ra.signed_in() {
+            true => [
+                QuickRow::RaUsername,
+                QuickRow::RaPassword,
+                QuickRow::RaSignIn,
+            ],
+            false => [QuickRow::RaAccount, QuickRow::RaStatus, QuickRow::RaSignOut],
+        });
         if !own {
             hidden.push(QuickRow::WallpaperTint);
         }
@@ -6554,6 +6618,7 @@ impl App {
                 _ => {}
             },
             Phase::Polaroids { .. } if self.cheat_page.is_some() => self.cheats_input(action),
+            Phase::Polaroids { .. } if self.ra_list.is_some() => self.ra_list_input(action),
             Phase::Polaroids { .. } if self.guide.is_some() => self.guide_input(action),
             Phase::Polaroids { .. } if self.shot_viewer.is_some() => self.shot_input(action),
             Phase::Polaroids { .. } => match action {
@@ -6724,6 +6789,7 @@ impl App {
             QuickRow::Screenshots => self.open_shots(),
             QuickRow::Guide => self.open_guide(),
             QuickRow::Cheats => self.open_cheats(),
+            QuickRow::GameAchievements => self.open_ra_list(),
             QuickRow::ExitGame => self.eject(),
             _ => {
                 if let Some(child) = row.child() {
@@ -6774,6 +6840,48 @@ impl App {
 
     fn open_quick_row(&mut self, row: QuickRow) {
         match row {
+            QuickRow::Achievements => {
+                if let Some(child) = row.child() {
+                    let row = child.shown(&self.hidden_rows())[0];
+                    self.phase = Phase::QuickMenu { row };
+                }
+            }
+            QuickRow::RaUsername => {
+                let name = self.ra.username();
+                self.open_keyboard(
+                    "Username",
+                    Some("RetroAchievements"),
+                    KeyboardFor::RaUsername,
+                    slot_ui::Layout::General,
+                    &name,
+                );
+            }
+            QuickRow::RaPassword => {
+                let kb = slot_ui::Keyboard::new(
+                    slot_ui::Layout::General,
+                    "Password",
+                    Some("RetroAchievements"),
+                    "",
+                );
+                self.keyboard = Some((kb.secret(), KeyboardFor::RaPassword));
+            }
+            QuickRow::RaSignIn if !self.wifi_up() => {
+                self.set_update(Some(UpdateState::Notice(NetNotice::NoNetwork)));
+            }
+            QuickRow::RaSignIn => {
+                if !self.ra.sign_in() {
+                    self.refuse();
+                }
+            }
+            QuickRow::RaSignOut => {
+                if self.ra.sign_out() {
+                    self.phase = Phase::QuickMenu {
+                        row: QuickRow::Achievements,
+                    };
+                } else {
+                    self.refuse();
+                }
+            }
             QuickRow::Server | QuickRow::Romm | QuickRow::FetchArt if !self.wifi_up() => {
                 self.set_update(Some(UpdateState::Notice(NetNotice::NoNetwork)));
             }
@@ -6889,6 +6997,9 @@ impl App {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::RaAccount
+            | QuickRow::RaStatus
+            | QuickRow::GameAchievements
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::PlayScreen
@@ -7201,6 +7312,14 @@ impl App {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::Achievements
+            | QuickRow::RaAccount
+            | QuickRow::RaStatus
+            | QuickRow::RaSignOut
+            | QuickRow::RaUsername
+            | QuickRow::RaPassword
+            | QuickRow::RaSignIn
+            | QuickRow::GameAchievements
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::PlayScreen
@@ -7608,6 +7727,7 @@ impl App {
         self.lock_kid_on_close();
         self.take_eject_write(false);
         self.cheats.poll();
+        self.tick_ra();
         if self.name_pending && self.shelf_platform.face.is_some() {
             self.name_pending = false;
             self.shelf_named = Some(self.now());
@@ -8768,6 +8888,7 @@ impl App {
                     wallpaper: self.quick_wallpaper_faces,
                     networks: self.quick_network_faces,
                     romm: self.quick_romm_faces,
+                    ra: self.quick_ra_faces,
                     kid_shelf: self.quick_kid_shelf_faces,
                     nickname: self.quick_nickname_faces,
                     faces: self.quick_menu_faces.as_ref(),
@@ -8883,6 +9004,7 @@ impl App {
                         slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
                     }
                     self.draw_kid_icon(out);
+                    self.draw_ra_sync(out);
                 }
                 if let Some(picker) = self.core_picker_shown() {
                     let lift = lift_of(picker.openness(self.now()));
@@ -8941,6 +9063,10 @@ impl App {
             Phase::Polaroids { .. } if self.cheat_page.is_some() => {
                 self.push_game(out);
                 self.draw_cheats(out);
+            }
+            Phase::Polaroids { .. } if self.ra_list.is_some() => {
+                self.push_game(out);
+                self.draw_ra_list(out);
             }
             Phase::Polaroids { .. } if self.guide.is_some() => {
                 if let Some((g, _)) = &self.guide {
@@ -9011,6 +9137,7 @@ impl App {
                 wallpaper: None,
                 networks: None,
                 romm: [None; 4],
+                ra: [None; 4],
                 kid_shelf: None,
                 nickname: None,
                 faces: self.quick_menu_faces.as_ref(),
@@ -9059,6 +9186,7 @@ impl App {
             let canvas = self.canvas();
             crate::invite_card::draw_invite_card(out, &faces, (canvas.w as u32, canvas.h as u32));
         }
+        self.draw_ra_banner(out);
         self.hud.draw(self.canvas(), self.now(), out);
     }
 
@@ -11258,6 +11386,7 @@ impl App {
         let row = self.album_row();
         self.shut_guide();
         self.cheat_page = None;
+        self.ra_list = None;
         self.shot_viewer = None;
         if std::mem::take(&mut self.states_from_menu) {
             self.in_game_menu = Some(row);
@@ -14462,6 +14591,14 @@ impl App {
                 self.keyboard = None;
                 self.save_romm();
             }
+            KeyboardFor::RaUsername => {
+                self.ra.set_username(&text);
+                self.keyboard = None;
+            }
+            KeyboardFor::RaPassword => {
+                self.ra.set_password(&text);
+                self.keyboard = None;
+            }
             KeyboardFor::Nickname => {
                 self.state.nickname = crate::invite::cut_name(text.trim()).to_string();
                 self.keyboard = None;
@@ -15848,6 +15985,7 @@ impl App {
         let row = self.album_row();
         self.shut_guide();
         self.cheat_page = None;
+        self.ra_list = None;
         self.polaroids = None;
         self.shot_viewer = None;
         self.delete_prompt = false;
@@ -16033,6 +16171,250 @@ impl App {
         self.draw_side_legend(change, true, self.legend_y(), out);
     }
 
+    /// Turns RetroAchievements on (the `achievements` feature): the service
+    /// for the account in Config/retroachievements.toml, and the Tools >
+    /// RetroAchievements page to sign in. Called by platforms that ship it.
+    pub fn start_achievements(&mut self) {
+        if let Some(root) = self.root.clone() {
+            self.ra.start(root);
+        }
+    }
+
+    /// The core for a game being opened, tracked for achievements when
+    /// signed in on a system that has them (never in link play).
+    pub fn track_achievements(
+        &self,
+        core: Box<dyn slot_retro::RetroCore>,
+        platform: Platform,
+    ) -> Box<dyn slot_retro::RetroCore> {
+        match self.link_active() || self.link_player().is_some() {
+            true => core,
+            false => self.ra.track(core, platform),
+        }
+    }
+
+    /// The RetroAchievements values the menu shows (see Ra::texts).
+    pub fn ra_texts(&self) -> [String; 4] {
+        self.ra.texts()
+    }
+
+    fn tick_ra(&mut self) {
+        self.ra.tick();
+        let now = self.now();
+        if matches!(self.phase, Phase::Playing { .. } | Phase::Polaroids { .. }) {
+            if now >= self.ra_list_at {
+                self.ra_list_cache = self.ra.game_list();
+                self.ra_list_at = now + 250;
+            }
+        } else if self.ra_list_cache.is_some() {
+            self.ra_list_cache = None;
+        }
+        if self
+            .ra_banner
+            .as_ref()
+            .and_then(|b| b.since)
+            .is_some_and(|since| now.saturating_sub(since) >= crate::achievements::BANNER_MS)
+        {
+            self.ra_banner = None;
+        }
+        if self.ra_banner.is_none() {
+            if let Some(banner) = self.ra.next_banner() {
+                self.ra_banner = Some(RaBanner {
+                    banner,
+                    face: None,
+                    since: None,
+                });
+            }
+        }
+    }
+
+    /// A banner waiting for its face.
+    pub fn ra_banner_wanted(&self) -> Option<crate::achievements::Banner> {
+        self.ra_banner
+            .as_ref()
+            .filter(|b| b.face.is_none())
+            .map(|b| b.banner.clone())
+    }
+
+    /// The banner's face is drawn: it shows from now.
+    pub fn set_ra_banner_face(&mut self, face: (TexId, u32, u32)) {
+        let now = self.now();
+        if let Some(b) = self.ra_banner.as_mut() {
+            b.face = Some(face);
+            b.since = Some(now);
+        }
+    }
+
+    pub fn set_ra_sync_face(&mut self, face: (TexId, u32, u32)) {
+        self.ra_sync_face = Some(face);
+    }
+
+    fn draw_ra_banner(&self, out: &mut Vec<Draw>) {
+        let Some((Some((tex, w, h)), Some(since))) =
+            self.ra_banner.as_ref().map(|b| (b.face, b.since))
+        else {
+            return;
+        };
+        let t = self.now().saturating_sub(since) as f32;
+        let left = crate::achievements::BANNER_MS as f32 - t;
+        let p = (t / RA_SLIDE_MS).min(left / RA_SLIDE_MS).clamp(0.0, 1.0);
+        let eased = 1.0 - (1.0 - p) * (1.0 - p);
+        let canvas = self.canvas();
+        let y = -(h as f32) + (h as f32 + 16.0) * eased;
+        out.push(Draw::Tex {
+            x: canvas.centred(w as f32).round(),
+            y: y.round(),
+            w: w as f32,
+            h: h as f32,
+            tex,
+            alpha: p,
+        });
+    }
+
+    fn draw_ra_sync(&self, out: &mut Vec<Draw>) {
+        let (Some(icon), Some((tex, w, h))) = (self.ra.sync_icon(), self.ra_sync_face) else {
+            return;
+        };
+        let canvas = self.canvas();
+        let x = canvas.w - 24.0 - self.shelf_clock.w as f32 - 14.0 - w as f32;
+        let y = slot_ui::footer_y(canvas) + (slot_ui::HINT_H as f32 - h as f32) / 2.0;
+        let turn = match icon {
+            crate::achievements::SyncIcon::Busy => -(self.now() as f32 / 1000.0) * 4.0,
+            crate::achievements::SyncIcon::Waiting => 0.0,
+        };
+        out.push(Draw::Turned {
+            x: x.round(),
+            y: y.round(),
+            w: w as f32,
+            h: h as f32,
+            tex,
+            alpha: 1.0,
+            turn,
+        });
+        if icon == crate::achievements::SyncIcon::Waiting {
+            let d = 8.0;
+            out.push(Draw::Rect {
+                x: (x + w as f32 - d * 0.6).round(),
+                y: (y - d * 0.3).round(),
+                w: d,
+                h: d,
+                colour: [0.96, 0.68, 0.2, 1.0],
+            });
+        }
+    }
+
+    /// How many achievement rows fit under the page's heading.
+    fn ra_visible(&self) -> usize {
+        let room = self.canvas().h - slot_ui::MOUTH_H - RA_LIST_TOP - 8.0;
+        ((room / slot_ui::ACHIEVEMENT_ROW_H as f32).floor() as usize).max(1)
+    }
+
+    fn ra_window(&self, count: usize, selected: usize) -> (usize, usize) {
+        let fits = self.ra_visible();
+        if count <= fits {
+            return (0, count);
+        }
+        (selected.saturating_sub(fits / 2).min(count - fits), fits)
+    }
+
+    fn open_ra_list(&mut self) {
+        if self.link_active() || self.ra_list_cache.is_none() {
+            return self.refuse();
+        }
+        let Phase::Playing { cart } = &mut self.phase else {
+            return;
+        };
+        let cart = std::mem::take(cart);
+        self.states_from_menu = self.in_game_menu.take().is_some();
+        self.ra_list = Some(0);
+        self.ra_row_faces.clear();
+        self.phase = Phase::Polaroids { cart };
+    }
+
+    fn ra_list_input(&mut self, action: Action) {
+        let Some(at) = self.ra_list else {
+            return;
+        };
+        let n = self
+            .ra_list_cache
+            .as_ref()
+            .map_or(0, |l| l.rows.len())
+            .max(1);
+        let page = self.ra_visible();
+        let to = match action {
+            Action::GbaDown(Btn::Up) => (at + n - 1) % n,
+            Action::GbaDown(Btn::Down) => (at + 1) % n,
+            Action::GbaDown(Btn::Left | Btn::L1) | Action::PreviousShelf => at.saturating_sub(page),
+            Action::GbaDown(Btn::Right | Btn::R1) | Action::NextShelf => (at + page).min(n - 1),
+            Action::GbaDown(Btn::B) | Action::QuickMenu => return self.close_polaroids(),
+            _ => return,
+        };
+        self.ra_list = Some(to);
+    }
+
+    /// The page's visible rows (with which is picked) and its heading, for
+    /// the frontend to draw.
+    pub fn ra_list_window(&self) -> Option<(Vec<(crate::achievements::ListRow, bool)>, String)> {
+        let at = self.ra_list?;
+        let list = self.ra_list_cache.as_ref()?;
+        let (start, len) = self.ra_window(list.rows.len(), at);
+        let rows = list.rows[start..start + len]
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.clone(), start + i == at))
+            .collect();
+        Some((rows, format!("{}: {}", list.title, list.summary())))
+    }
+
+    pub fn set_ra_list_faces(
+        &mut self,
+        rows: Vec<(TexId, u32, u32)>,
+        heading: Option<(TexId, u32, u32)>,
+    ) {
+        self.ra_row_faces = rows;
+        self.ra_header_face = heading;
+    }
+
+    fn draw_ra_list(&self, out: &mut Vec<Draw>) {
+        let canvas = self.canvas();
+        out.push(Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: canvas.w,
+            h: canvas.h - slot_ui::MOUTH_H,
+            colour: [0.0, 0.0, 0.0, 0.82],
+        });
+        if let Some((tex, w, h)) = self.ra_header_face {
+            out.push(Draw::Tex {
+                x: canvas.centred(w as f32).round(),
+                y: ((RA_LIST_TOP - h as f32) / 2.0).round(),
+                w: w as f32,
+                h: h as f32,
+                tex,
+                alpha: 1.0,
+            });
+        }
+        for (i, (tex, w, h)) in self.ra_row_faces.iter().enumerate() {
+            out.push(Draw::Tex {
+                x: canvas.centred(*w as f32).round(),
+                y: RA_LIST_TOP + i as f32 * slot_ui::ACHIEVEMENT_ROW_H as f32,
+                w: *w as f32,
+                h: *h as f32,
+                tex: *tex,
+                alpha: 1.0,
+            });
+        }
+        slot_ui::draw_plugged_slot(canvas, self.plugged_face, 1.0, out);
+        slot_ui::draw_corners(canvas, self.gauge(), self.hud_bolt, self.shelf_clock, out);
+        if let Some(faces) = &self.quick_menu_faces {
+            let [back, ..] = match self.light() {
+                true => faces.legend_light,
+                false => faces.legend,
+            };
+            self.draw_side_legend(back, false, self.legend_y(), out);
+        }
+    }
+
     fn open_guide(&mut self) {
         if self.link_active() {
             return self.refuse();
@@ -16139,6 +16521,9 @@ impl App {
         }
         if self.cheat_page.is_some() {
             return QuickRow::Cheats;
+        }
+        if self.ra_list.is_some() {
+            return QuickRow::GameAchievements;
         }
         match self.shot_viewer {
             Some(_) => QuickRow::Screenshots,

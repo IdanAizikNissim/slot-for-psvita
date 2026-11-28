@@ -78,6 +78,7 @@ pub struct Frontend {
     quick_clock: QuickClock,
     quick_network: QuickClock,
     quick_romm: [QuickClock; 4],
+    ra: RaFaces,
     quick_kid_shelf: QuickClock,
     quick_nickname: QuickClock,
     invite: InviteSync,
@@ -666,6 +667,7 @@ impl Frontend {
             quick_clock: QuickClock::default(),
             quick_network: QuickClock::default(),
             quick_romm: Default::default(),
+            ra: RaFaces::default(),
             quick_kid_shelf: Default::default(),
             quick_nickname: Default::default(),
             invite: Default::default(),
@@ -1350,6 +1352,7 @@ impl Frontend {
         sync_quick_clock(self.session.app_mut(), compositor, &mut self.quick_clock);
         sync_quick_network(self.session.app_mut(), compositor, &mut self.quick_network);
         sync_quick_romm(self.session.app_mut(), compositor, &mut self.quick_romm);
+        sync_ra(self.session.app_mut(), compositor, &mut self.ra);
         sync_quick_kid_shelf(
             self.session.app_mut(),
             compositor,
@@ -2718,6 +2721,139 @@ fn sync_invite(app: &mut App, compositor: &mut Compositor, state: &mut InviteSyn
         art: None,
     });
     state.shown = Some(key);
+}
+
+/// RetroAchievements' textures: the menu's values, the banner, the
+/// Achievements page's rows and heading, and the shelf's sync icon.
+/// A row face's key: achievement, earned, picked, has a badge.
+type RaRowKey = (u32, bool, bool, bool);
+
+#[derive(Default)]
+struct RaFaces {
+    values: [QuickClock; 4],
+    banner: Option<TexId>,
+    sync: bool,
+    rows: std::collections::HashMap<RaRowKey, (TexId, u32, u32)>,
+    spare: Vec<TexId>,
+    heading: Option<(TexId, u32, u32, String)>,
+}
+
+fn ra_badge(path: Option<&std::path::Path>) -> Option<(Vec<u8>, u32, u32)> {
+    slot_ui::decode_png(path?)
+}
+
+fn sync_ra(app: &mut App, compositor: &mut Compositor, state: &mut RaFaces) {
+    if app.quick_menu().is_some() {
+        let texts = app.ra_texts();
+        if !texts
+            .iter()
+            .zip(state.values.iter())
+            .all(|(t, s)| *t == s.shown)
+        {
+            let mut faces = [None; 4];
+            for ((text, slot), face) in texts
+                .into_iter()
+                .zip(state.values.iter_mut())
+                .zip(faces.iter_mut())
+            {
+                if !text.is_empty() {
+                    let (dim, lit) = (
+                        quick_value_face(&text, false),
+                        quick_value_face(&text, true),
+                    );
+                    let (ds, ls) = ((dim.w, dim.h), (lit.w, lit.h));
+                    let dim = upload(compositor, &mut slot.dim, dim);
+                    let lit = upload(compositor, &mut slot.lit, lit);
+                    *face = Some([(dim, ds.0, ds.1), (lit, ls.0, ls.1)]);
+                }
+                slot.shown = text;
+            }
+            app.set_quick_ra_faces(faces);
+        }
+    }
+    if let Some(banner) = app.ra_banner_wanted() {
+        let badge = ra_badge(banner.badge.as_deref());
+        let face = slot_ui::achievement_banner(
+            badge
+                .as_ref()
+                .map(|(rgba, w, h)| slot_ui::BadgeRgba { rgba, w: *w, h: *h }),
+            &banner.title,
+            &banner.detail,
+        );
+        let (w, h) = (face.w, face.h);
+        let tex = upload(compositor, &mut state.banner, face);
+        app.set_ra_banner_face((tex, w, h));
+    }
+    if !state.sync {
+        state.sync = true;
+        let face = slot_ui::sync_icon_face(22, slot_ui::footer_ink(false));
+        let (w, h) = (face.w, face.h);
+        let tex = compositor.create_texture(w, h, &face.rgba);
+        app.set_ra_sync_face((tex, w, h));
+    }
+    let Some((rows, heading)) = app.ra_list_window() else {
+        if !state.rows.is_empty() {
+            let freed: Vec<TexId> = state.rows.drain().map(|(_, (t, _, _))| t).collect();
+            state.spare.extend(freed);
+        }
+        return;
+    };
+    let width = (app.canvas().w - 120.0).max(200.0) as u32;
+    let keys: Vec<RaRowKey> = rows
+        .iter()
+        .map(|(r, lit)| (r.id, r.earned, *lit, r.badge.is_some()))
+        .collect();
+    let stale: Vec<_> = state
+        .rows
+        .keys()
+        .filter(|k| !keys.contains(k))
+        .copied()
+        .collect();
+    for key in stale {
+        if let Some((tex, _, _)) = state.rows.remove(&key) {
+            state.spare.push(tex);
+        }
+    }
+    for ((row, lit), key) in rows.iter().zip(&keys) {
+        if state.rows.contains_key(key) {
+            continue;
+        }
+        let badge = ra_badge(row.badge.as_deref());
+        let face = slot_ui::achievement_row(
+            badge
+                .as_ref()
+                .map(|(rgba, w, h)| slot_ui::BadgeRgba { rgba, w: *w, h: *h }),
+            &row.title,
+            &row.description,
+            row.points,
+            row.earned,
+            *lit,
+            width,
+        );
+        let (w, h) = (face.w, face.h);
+        let tex = match state.spare.pop() {
+            Some(t) => {
+                compositor.update_texture(t, w, h, &face.rgba);
+                t
+            }
+            None => compositor.create_texture(w, h, &face.rgba),
+        };
+        state.rows.insert(*key, (tex, w, h));
+    }
+    let faces = keys.iter().map(|k| state.rows[k]).collect();
+    if state.heading.as_ref().map(|h| &h.3) != Some(&heading) {
+        let face = slot_ui::menu_detail_face(&heading);
+        let tex = match state.heading.take() {
+            Some((t, ..)) => {
+                compositor.update_texture(t, face.w, face.h, &face.rgba);
+                t
+            }
+            None => compositor.create_texture(face.w, face.h, &face.rgba),
+        };
+        state.heading = Some((tex, face.w, face.h, heading));
+    }
+    let heading = state.heading.as_ref().map(|(t, w, h, _)| (*t, *w, *h));
+    app.set_ra_list_faces(faces, heading);
 }
 
 fn sync_quick_romm(app: &mut App, compositor: &mut Compositor, state: &mut [QuickClock; 4]) {

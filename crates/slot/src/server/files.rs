@@ -375,9 +375,28 @@ pub fn rename_via_temp(
 pub(super) fn same_inode(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     match (fs::metadata(a), fs::metadata(b)) {
+        // Some systems number no files (the PS Vita says 0 for every one),
+        // which would make any two files the same and let a move overwrite.
+        (Ok(x), Ok(y)) if x.ino() == 0 || y.ino() == 0 => same_path(a, b),
         (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
         _ => false,
     }
+}
+
+/// Whether two paths name the same file on a card that ignores case (the
+/// Vita's exFAT), for systems without inode numbers.
+pub(super) fn same_path(a: &Path, b: &Path) -> bool {
+    let (a, b) = match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => (a, b),
+        _ => (a.to_path_buf(), b.to_path_buf()),
+    };
+    let folded = |p: &Path| -> Vec<String> {
+        p.components()
+            .filter(|c| !matches!(c, std::path::Component::CurDir))
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    folded(&a) == folded(&b)
 }
 
 fn post(req: &mut Request, root: &Path, dir: &[String]) -> Reply {
@@ -564,5 +583,25 @@ fn upload(
             return Err(e.into());
         }
         written.push(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_inode_numbers_only_the_same_path_is_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.gb"), dir.path().join("b.gb"));
+        fs::write(&a, b"a").unwrap();
+        fs::write(&b, b"b").unwrap();
+        assert!(!same_path(&a, &b), "two files must never be the same");
+        assert!(same_path(&a, &dir.path().join(".").join("a.gb")));
+        let gone = dir.path().join("Roms");
+        assert!(
+            same_path(&gone.join("Pokemon.GB"), &gone.join("pokemon.gb")),
+            "the card ignores case"
+        );
     }
 }

@@ -15,9 +15,10 @@
 #include "slot_vita_shim.h"
 #include "shim_internal.h"
 
-// SceNet's own heap for sockets and buffers (RetroArch and most homebrew
-// use 1 MiB).
-static const int NET_MEMORY = 1024 * 1024;
+// SceNet's own heap for sockets and buffers. RetroArch and most homebrew
+// use 1 MiB; the file server keeps several browser connections open at once
+// while art downloads run.
+static const int NET_MEMORY = 4 * 1024 * 1024;
 
 static std::atomic<bool> net_up{false};
 

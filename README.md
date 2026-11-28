@@ -20,6 +20,8 @@ Upstream changes are kept small and opt-in, so this branch can follow slot.
 - **Game Boy, Game Boy Color and Game Boy Advance.** Gambatte for GB/GBC; gpSP (with its ARM dynarec) and mGBA for GBA, chosen per game in the core picker.
 - **Pick up where you left off.** Battery saves, save states with thumbnails, a resume point per game, rewind and fast-forward.
 - **Built for the Vita screen.** The interface runs at the native 960×544, and GBA games are shown at a sharp 3×.
+- **Copy games from your phone or computer.** **Tools → Gamebit** serves slot.'s web page over Wi-Fi: scan the QR code, then upload games, saves and art from a browser.
+- **RomM.** Pair with your [RomM](https://romm.app) server (5.4 or later) and send games to the Vita from it.
 - **Uses the Vita's own settings.** The clock and time zone come from the system (in-game clocks such as Pokémon's follow it), and Wi-Fi is the connection you set up in the Vita's Settings.
 - **Quick to start.** About four seconds to the shelf once its caches are warm.
 
@@ -33,7 +35,7 @@ Upstream changes are kept small and opt-in, so this branch can follow slot.
 1. You need a PS Vita that runs homebrew ([HENkaku/Ensō](https://vita.hacks.guide/) or similar).
 2. Run [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) once. It extracts `libshacccg.suprx`, the shader compiler vitaGL needs.
 3. [Build](#building) `slot.vpk` and install it with VitaShell.
-4. Launch slot. once so it creates its folders, then copy your games into `ux0:data/slot/Games/GB`, `GBC` and `GBA`. A GBA BIOS (`gba_bios.bin`) is optional and goes in `ux0:data/slot/BIOS`.
+4. Launch slot. once so it creates its folders, then copy your games into `ux0:data/slot/Games/GB`, `GBC` and `GBA`, with VitaShell or from a browser with **Tools → Gamebit**. A GBA BIOS (`gba_bios.bin`) is optional and goes in `ux0:data/slot/BIOS`.
 5. Pick a cartridge, insert it and play. To give your carts their real labels, connect the Vita to Wi-Fi, tap the screen and choose **Tools → Fetch Missing Art**.
 
 ## Essential Controls
@@ -65,9 +67,13 @@ The shelf also follows your finger:
 
 ## Status
 
-Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, and the shelf's touch gestures.
+Tested on a PS Vita: booting to the shelf, all three cores, battery saves, save states, rewind, fast-forward, in-game clocks, moving a save between gpSP and mGBA, fetching labels over Wi-Fi, the shelf's touch gestures, Gamebit (browsing, uploading, renaming and deleting files from a computer), and RomM 5.4 (pairing over HTTP and over HTTPS with a self-signed certificate, receiving games sent from RomM, and disconnecting).
 
-Not ported yet: link cable and wireless play, RomM, the Wi-Fi file server and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, slot.-managed Wi-Fi). The PlayStation TV is untested.
+RomM needs version 5.4 or later. If your server uses a self-signed certificate, turn on **Accept Self-Signed** before pairing; otherwise slot. reports that it can't reach the server. Games sent from RomM arrive as wrapped carts on their system's shelf, and slot. only fetches them when no game is running.
+
+Not ported yet: link cable and wireless play, and in-app updates. Their menu entries are hidden, along with settings for hardware the Vita does not have (lid, rumble, slot.-managed Wi-Fi). The PlayStation TV is untested.
+
+While Gamebit is open, a game is running or RomM pairing waits on your phone, slot. keeps the Vita from going to sleep. On the shelf and in menus, the Vita's own Power Save settings apply.
 
 Known issues:
 
@@ -76,7 +82,7 @@ Known issues:
 
 ## Building
 
-You need [VitaSDK](https://vitasdk.org) (see [vdpm](https://github.com/vitasdk/vdpm)), Rust with `rustup`, CMake and Ninja.
+You need [VitaSDK](https://vitasdk.org) (see [vdpm](https://github.com/vitasdk/vdpm)), Rust with `rustup`, CMake, Ninja and [Bun](https://bun.sh) (for Gamebit's web page).
 
 ```sh
 export VITASDK=/path/to/vitasdk
@@ -86,6 +92,7 @@ rustup toolchain install "$(cat platform/vita/rust-nightly.txt)" --component rus
 
 platform/vita/vitagl/build-vitagl.sh   # vitaGL with its shader cache (the package has none)
 platform/vita/cores/build-cores.sh     # Gambatte, gpSP and mGBA at upstream's pins
+(cd web && bun install --frozen-lockfile && bun run build)   # Gamebit's page, built into the app
 cmake -S platform/vita -B build/vita -G Ninja
 cmake --build build/vita               # -> build/vita/slot.vpk
 ```

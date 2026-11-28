@@ -26,8 +26,8 @@ const ANNOUNCE_GAP: Duration = Duration::from_secs(1);
 const MAX_SUFFIX: u32 = 9;
 const BASEOS_CONF: &str = "/run/baseos.conf";
 
-// The Vita has no getifaddrs; the Wi-Fi address comes from SceNetCtl once the
-// network features land (M5). Until then the server and mDNS stay offline.
+// The Vita has no getifaddrs: slot-vita hands the server the address SceNetCtl
+// reports (App::set_server_net), and mDNS stays off there.
 #[cfg(target_os = "vita")]
 pub fn wifi_ip() -> Option<Ipv4Addr> {
     None

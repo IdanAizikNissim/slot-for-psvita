@@ -51,15 +51,14 @@ fn mark_static_cores(root: &Path) {
 }
 
 /// Settings with nothing behind them on a Vita: the OS manages Wi-Fi (joined
-/// in its Settings, read by wifi.rs), there is no lid, rumble motor or OTA
-/// image, and the Wi-Fi file server is not ported yet.
-const VITA_HIDDEN: [QuickRow; 8] = [
+/// in its Settings, read by wifi.rs), and there is no lid, rumble motor or
+/// OTA image.
+const VITA_HIDDEN: [QuickRow; 7] = [
     QuickRow::Wifi,
     QuickRow::WifiPower,
     QuickRow::Networks,
     QuickRow::LidOff,
     QuickRow::CheckUpdates,
-    QuickRow::Server,
     QuickRow::Rumble,
     // The nickname is for Bluetooth link invites.
     QuickRow::Nickname,
@@ -135,6 +134,13 @@ pub fn run(root: PathBuf) {
         .app_mut()
         .set_wifi(slot::wifi::Wifi::spawn(Box::new(VitaWifi::default())));
     frontend.app_mut().connect_wifi();
+    // The file server, at the address SceNetCtl reports. No mDNS: the
+    // receipt shows the address, PIN and a QR code.
+    frontend.app_mut().set_server_net(slot::server::ServerNet {
+        ip: crate::wifi::vita_ip,
+        ports: slot::server::PORTS.to_vec(),
+        responder: |_| None,
+    });
     frontend.app_mut().hide_for_platform(&VITA_HIDDEN);
     // No upstream bezel art fits 960x544: black bars, and bezels (a
     // generated frame for GBA) fitted around the picture.
@@ -157,9 +163,15 @@ pub fn run(root: PathBuf) {
         frontend.app_mut().unlock_kid_mode();
     }
     let card = root.clone();
-    let _ = std::thread::Builder::new()
+    let swept = std::thread::Builder::new()
         .name("slot-sweep".into())
-        .spawn(move || slot::root::sweep_temps(&card));
+        .spawn(move || {
+            slot::root::sweep_temps(&card);
+            crate::web::install(&card);
+        });
+    if let Err(e) = swept {
+        ffi::log(&format!("rust: sweep thread did not start: {e}"));
+    }
 
     frontend.drive_emulator();
     let mut pacer = Pacer::new();
@@ -202,9 +214,14 @@ pub fn run(root: PathBuf) {
             return;
         }
 
-        if matches!(frontend.app().phase(), Phase::Playing { .. })
-            && awake_at.elapsed() >= KEEP_AWAKE_EVERY
-        {
+        // The Vita sleeps after its idle time (Settings > Power Save); not
+        // during a game, nor while the file server or an art download works,
+        // nor while RomM pairing waits on the phone.
+        let app = frontend.app();
+        let working = matches!(app.phase(), Phase::Playing { .. } | Phase::RommPair)
+            || app.server_open()
+            || app.art_busy();
+        if working && awake_at.elapsed() >= KEEP_AWAKE_EVERY {
             unsafe { ffi::svs_keep_awake() };
             awake_at = Instant::now();
         }

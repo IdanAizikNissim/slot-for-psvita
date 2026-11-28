@@ -127,6 +127,10 @@ type BezelImage = (Console, BezelPick, Option<BezelArt>, (u32, u32));
 struct BezelSync {
     tex: Option<TexId>,
     image: Option<BezelImage>,
+    /// Bezels fitted to the panel (App::fit_bezels_to_panel): the one shown
+    /// or being made, and the worker making them.
+    fitted: Option<crate::bezel_fit::FittedBezel>,
+    loader: Option<crate::bezel_fit::BezelLoader>,
     labels: [String; 3],
     faces: [(Option<TexId>, Option<TexId>); 3],
 }
@@ -2149,6 +2153,11 @@ fn bezel_key(pick: &BezelPick, art: Option<BezelArt>, last: Option<BezelArt>) ->
 }
 
 fn sync_game_bezel(app: &mut App, compositor: &mut Compositor, state: &mut BezelSync) {
+    if app.panel_bezels() {
+        sync_fitted_bezel(app, compositor, state);
+        sync_bezel_labels(app, compositor, state);
+        return;
+    }
     let platform = app.playing_platform();
     let pick = app.resolved_bezel(platform);
     let (w, h) = app.game_bezel_size();
@@ -2189,6 +2198,51 @@ fn sync_game_bezel(app: &mut App, compositor: &mut Compositor, state: &mut Bezel
         app.set_game_bezel(tex);
         state.image = Some(shown);
     }
+    sync_bezel_labels(app, compositor, state);
+}
+
+/// Asks for the fitted bezel once a cart is seated (the insert animation
+/// hides the making) and shows it when it is made; black bars until then.
+fn sync_fitted_bezel(app: &mut App, compositor: &mut Compositor, state: &mut BezelSync) {
+    if app.seated_cart().is_some() {
+        let want = app.fitted_bezel_want();
+        if want != state.fitted {
+            app.set_game_bezel(None);
+            app.set_bezel_column(Vec::new());
+            if let Some(want) = &want {
+                state
+                    .loader
+                    .get_or_insert_with(crate::bezel_fit::BezelLoader::new)
+                    .request(want.clone());
+            }
+            state.fitted = want;
+        }
+    }
+    let Some((made, rgba)) = state.loader.as_ref().and_then(|l| l.take()) else {
+        return;
+    };
+    if state.fitted.as_ref() != Some(&made) {
+        return;
+    }
+    let Some(rgba) = rgba else {
+        return;
+    };
+    let (w, h) = made.canvas;
+    let tex = match state.tex {
+        Some(id) => {
+            compositor.update_texture(id, w, h, &rgba);
+            id
+        }
+        None => {
+            let id = compositor.create_texture(w, h, &rgba);
+            state.tex = Some(id);
+            id
+        }
+    };
+    app.set_game_bezel(Some(tex));
+}
+
+fn sync_bezel_labels(app: &mut App, compositor: &mut Compositor, state: &mut BezelSync) {
     if app.quick_menu().is_none() && app.in_game_menu().is_none() {
         return;
     }

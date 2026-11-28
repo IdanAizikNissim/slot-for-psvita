@@ -120,6 +120,9 @@ pub fn run(root: PathBuf) {
         .set_wifi(slot::wifi::Wifi::spawn(Box::new(VitaWifi::default())));
     frontend.app_mut().connect_wifi();
     frontend.app_mut().hide_for_platform(&VITA_HIDDEN);
+    // No upstream bezel art fits 960x544: black bars, and bezels (a
+    // generated frame for GBA) fitted around the picture.
+    frontend.app_mut().fit_bezels_to_panel();
     slot::boot_time::mark("frontend");
     frontend.set_left_stick(true);
     frontend.upload_boot_faces(&mut compositor);

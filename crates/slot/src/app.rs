@@ -702,6 +702,8 @@ pub struct App {
     /// Rows for hardware or services this platform does not have
     /// (hide_for_platform).
     platform_hidden: Vec<QuickRow>,
+    /// Bezels are fitted to the whole panel (fit_bezels_to_panel).
+    panel_bezels: bool,
     controls: Controls,
     capture: Option<BindCapture>,
     plugged_face: Option<TexId>,
@@ -1239,6 +1241,7 @@ impl App {
             left_stick: false,
             system_clock: false,
             platform_hidden: Vec::new(),
+            panel_bezels: false,
             controls: Controls::default(),
             capture: None,
             plugged_face: None,
@@ -2709,7 +2712,9 @@ impl App {
     }
 
     pub fn in_game_hidden(&self) -> Vec<QuickRow> {
-        let no_bezel = self.playing_platform().hardware() == Platform::Gba && !self.framed_panel();
+        let no_bezel = self.playing_platform().hardware() == Platform::Gba
+            && !self.framed_panel()
+            && !self.panel_bezels();
         let mut hidden = Vec::new();
         if !self.palette_live {
             hidden.push(QuickRow::Palette);
@@ -3172,6 +3177,20 @@ impl App {
         self.platform_hidden.contains(&row)
     }
 
+    /// For panels upstream has no bezel art for (the PS Vita's 960x544):
+    /// leave the bars black instead of the placeholder colour, and fit the
+    /// bezels (the bundled GB / GBC art, a generated GBA frame, the player's
+    /// own files) to the whole panel around the picture. The frontend makes
+    /// them from `fitted_bezel_want`.
+    pub fn fit_bezels_to_panel(&mut self) {
+        self.panel_bezels = true;
+    }
+
+    /// Whether bezels are fitted to this panel (fit_bezels_to_panel).
+    pub fn panel_bezels(&self) -> bool {
+        self.panel_bezels && self.table_panel()
+    }
+
     pub fn unlock_kid_mode(&mut self) {
         if self.state.kid_mode == KidMode::Off {
             return;
@@ -3339,7 +3358,7 @@ impl App {
     }
 
     pub fn bezel_files(&self, platform: Platform) -> Vec<String> {
-        match platform.hardware() == Platform::Gba && !self.framed_panel() {
+        match platform.hardware() == Platform::Gba && !self.framed_panel() && !self.panel_bezels() {
             true => Vec::new(),
             false => self
                 .root()
@@ -3350,7 +3369,7 @@ impl App {
 
     fn bezel_choices(&self, platform: Platform) -> Vec<BezelPick> {
         let mut choices = vec![BezelPick::None];
-        if platform.hardware() != Platform::Gba {
+        if platform.hardware() != Platform::Gba || self.panel_bezels() {
             choices.push(BezelPick::Default);
         }
         if self.framed_panel() {
@@ -3387,6 +3406,9 @@ impl App {
         let choices = self.bezel_choices(platform);
         if choices.contains(pick) {
             return pick.clone();
+        }
+        if *pick == BezelPick::Ags102 && self.panel_bezels() {
+            return BezelPick::Default;
         }
         let BezelPick::File(name) = pick else {
             return BezelPick::None;
@@ -3541,6 +3563,9 @@ impl App {
     }
 
     pub fn shown_game_bezel(&self) -> Option<TexId> {
+        if self.panel_bezels() {
+            return self.fitted_bezel_want().and(self.game_bezel);
+        }
         if self.picture_fills() || self.table_panel() {
             return None;
         }
@@ -3553,10 +3578,17 @@ impl App {
     }
 
     pub fn bezel_art(&self) -> Option<BezelArt> {
+        let gba = self.playing_platform().hardware() == Platform::Gba;
+        if self.panel_bezels() && !self.picture_fills() {
+            return match self.picture().0 {
+                Sizing::Band | Sizing::Integer => Some(BezelArt::Default),
+                Sizing::Fit if !gba => Some(BezelArt::Fit3x2),
+                _ => None,
+            };
+        }
         if self.picture_fills() || self.table_panel() {
             return None;
         }
-        let gba = self.playing_platform().hardware() == Platform::Gba;
         match (self.picture().0, self.framed_panel()) {
             (Sizing::Band, _) => Some(BezelArt::Default),
             _ if gba => None,
@@ -3801,7 +3833,7 @@ impl App {
         if !own {
             hidden.push(QuickRow::WallpaperTint);
         }
-        if !self.framed_panel() {
+        if !self.framed_panel() && !self.panel_bezels() {
             hidden.push(QuickRow::GbaBezel);
         }
         for (row, platform) in [
@@ -4385,6 +4417,60 @@ impl App {
             Platform::Gbc => self.state.stretch_gbc = to,
             _ => self.state.stretch_gb = to,
         }
+    }
+
+    /// The console's picture in canvas pixels: where a bezel's hole goes.
+    pub fn picture_on_canvas(&self) -> [f32; 4] {
+        let platform = self.playing_platform();
+        let (sizing, source) = self.picture();
+        let [rx, ry, rw, rh] = self.layout_of(platform, sizing, source).rect;
+        let (_, crop) = video_mode::picture_for(
+            platform,
+            VideoMode::Actual,
+            Scale::Integer,
+            self.resolved_stretch(platform),
+        );
+        let c = self.canvas();
+        let (kx, ky) = (c.w / OUT_W as f32, c.h / OUT_H as f32);
+        let (rx, ry, rw, rh) = (rx * kx, ry * ky, rw * kx, rh * ky);
+        [
+            rx + (crop[0] - source[0]) / source[2] * rw,
+            ry + (crop[1] - source[1]) / source[3] * rh,
+            crop[2] / source[2] * rw,
+            crop[3] / source[3] * rh,
+        ]
+    }
+
+    /// The bezel to fit around the picture now (fit_bezels_to_panel), or
+    /// None for black bars.
+    pub fn fitted_bezel_want(&self) -> Option<crate::bezel_fit::FittedBezel> {
+        use crate::bezel_fit::{FittedArt, FittedBezel};
+        if !self.panel_bezels() || self.picture_fills() || self.picture().0 == Sizing::Panel {
+            return None;
+        }
+        let platform = self.playing_platform();
+        let art = match self.resolved_bezel(platform) {
+            BezelPick::None | BezelPick::Ags102 => return None,
+            BezelPick::Default => match platform.hardware() {
+                Platform::Gba => FittedArt::GbaFrame(slot_ui::gba_frame_colour(self.seated_cart())),
+                _ => FittedArt::Default {
+                    colour: platform == Platform::Gbc,
+                    art: self.bezel_art()?,
+                },
+            },
+            BezelPick::File(name) => FittedArt::File(
+                self.root()?
+                    .join(crate::bezel::GAME_BEZELS)
+                    .join(platform.dir_name())
+                    .join(name),
+            ),
+        };
+        let c = self.canvas();
+        Some(FittedBezel {
+            art,
+            canvas: (c.w as u32, c.h as u32),
+            picture: self.picture_on_canvas().map(|v| (v * 10.0).round() / 10.0),
+        })
     }
 
     pub fn picture_fills(&self) -> bool {
@@ -7593,7 +7679,7 @@ impl App {
 
     pub fn game_bezel_size(&self) -> (u32, u32) {
         let c = self.canvas();
-        match slot_gfx::framed(self.panel) {
+        match slot_gfx::framed(self.panel) || self.panel_bezels() {
             true => (c.w as u32, c.h as u32),
             false => (OUT_W, OUT_H),
         }
@@ -8822,7 +8908,7 @@ impl App {
     }
 
     pub fn placeholder_bezel(&self) -> Option<[f32; 4]> {
-        self.table_panel().then_some(PLACEHOLDER_BEZEL)
+        (self.table_panel() && !self.panel_bezels).then_some(PLACEHOLDER_BEZEL)
     }
 
     fn table_panel(&self) -> bool {

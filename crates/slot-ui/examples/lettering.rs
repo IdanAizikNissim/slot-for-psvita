@@ -116,6 +116,46 @@ impl Canvas {
         self.px[i] = self.px[i].max(a);
     }
 
+    /// Writes only the inked part of the mask, with a pixel to spare.
+    fn write_cropped(&self, path: &Path) {
+        let ink: Vec<(u32, u32)> = (0..self.h)
+            .flat_map(|y| (0..self.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| self.px[(y * self.w + x) as usize] > 0)
+            .collect();
+        let pad = OVER;
+        let x0 = ink
+            .iter()
+            .map(|p| p.0)
+            .min()
+            .expect("ink")
+            .saturating_sub(pad)
+            / OVER
+            * OVER;
+        let y0 = ink
+            .iter()
+            .map(|p| p.1)
+            .min()
+            .expect("ink")
+            .saturating_sub(pad)
+            / OVER
+            * OVER;
+        let x1 = (ink.iter().map(|p| p.0).max().expect("ink") + pad).min(self.w - 1) / OVER * OVER
+            + OVER;
+        let y1 = (ink.iter().map(|p| p.1).max().expect("ink") + pad).min(self.h - 1) / OVER * OVER
+            + OVER;
+        let mut out = Canvas {
+            w: x1 - x0,
+            h: y1 - y0,
+            px: vec![0; ((x1 - x0) * (y1 - y0)) as usize],
+        };
+        for y in y0..y1.min(self.h) {
+            for x in x0..x1.min(self.w) {
+                out.px[((y - y0) * out.w + x - x0) as usize] = self.px[(y * self.w + x) as usize];
+            }
+        }
+        out.write(path);
+    }
+
     fn write(&self, path: &Path) {
         let (w, h) = (self.w / OVER, self.h / OVER);
         let mut out = Vec::with_capacity((w * h) as usize);
@@ -155,6 +195,10 @@ fn main() {
     let futura = face(FUTURA, FUTURA_MEDIUM);
     let futura_bold = face(FUTURA, FUTURA_BOLD);
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    frame_lettering(&futura, &futura_bold, &assets);
+    if std::env::args().any(|a| a == "frame") {
+        return;
+    }
     let (gb_w, gb_h) = slot_ui::seated_box(slot_store::Platform::Gb);
 
     let game_boy = |px: f32| Run {
@@ -245,4 +289,53 @@ fn main() {
         130.0,
     );
     gba.write(&assets.join("lettering_gba.png"));
+}
+
+/// The lettering of the generated GBA frame (slot_ui::gba_frame), drawn
+/// three times the size it is shown at so it can be scaled to the panel:
+/// `cargo run -p slot-ui --example lettering -- frame` writes only these.
+fn frame_lettering(futura: &Font, futura_bold: &Font, assets: &Path) {
+    let mut logo = Canvas::new(600, 90);
+    logo.line(
+        &[
+            Run {
+                font: futura_bold,
+                text: "GAME BOY",
+                px: 48.0,
+                tracking: 0.0,
+                lean: 0.2,
+                bold: 0.0,
+            },
+            Run {
+                font: futura,
+                text: "ADVANCE",
+                px: 37.0,
+                tracking: 7.0,
+                lean: 0.0,
+                bold: 0.0,
+            },
+        ],
+        &[17.0],
+        300.0,
+        64.0,
+        580.0,
+    );
+    logo.write_cropped(&assets.join("frame_lettering_gba.png"));
+
+    let mut power = Canvas::new(200, 60);
+    power.line(
+        &[Run {
+            font: futura,
+            text: "POWER",
+            px: 30.0,
+            tracking: 3.0,
+            lean: 0.0,
+            bold: 0.6,
+        }],
+        &[],
+        100.0,
+        42.0,
+        190.0,
+    );
+    power.write_cropped(&assets.join("frame_power.png"));
 }

@@ -113,7 +113,12 @@ endif()
 # everything unreachable instead of resolving it.
 # --wrap=write: main.cpp routes fd 2 (eprintln!) to Logs/slot.log.
 # --wrap=statvfs: shim_sys.cpp answers it from sceAppMgrGetDevInfo.
-target_link_options(slot PRIVATE -Wl,--gc-sections -Wl,--wrap=write -Wl,--wrap=statvfs)
+# __sce_headroom: vita-elf-create appends about 4 KiB of SCE data to the code
+# segment, and the data segment starts at the next 64 KiB boundary, so
+# without headroom roughly one build in sixteen failed with "segment 1
+# overlaps" depending on the code's size. The SDK's linker script adds it.
+target_link_options(slot PRIVATE -Wl,--gc-sections -Wl,--wrap=write -Wl,--wrap=statvfs
+  -Wl,--defsym,__sce_headroom=0x2000)
 
 target_link_libraries(slot
   slot_rust_lib

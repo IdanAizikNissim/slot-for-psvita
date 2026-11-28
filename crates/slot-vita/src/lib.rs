@@ -14,6 +14,7 @@ pub mod ffi;
 mod input;
 mod platform;
 mod surface;
+mod web;
 mod wifi;
 
 use std::ffi::{c_char, CStr};

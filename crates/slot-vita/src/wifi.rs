@@ -7,6 +7,7 @@
 //! desktop stand-in, a fake network called HOME that was always "joined".
 
 use std::ffi::{c_char, CStr};
+use std::net::Ipv4Addr;
 
 use slot::wifi::{Backend, Saved, Scanned, State, Status};
 
@@ -23,6 +24,17 @@ fn text(buf: &[c_char]) -> Option<String> {
         .to_string_lossy()
         .into_owned();
     (!s.is_empty()).then_some(s)
+}
+
+/// The Vita's Wi-Fi address, for the file server (it has no getifaddrs).
+pub fn vita_ip() -> Option<Ipv4Addr> {
+    VitaWifi {
+        logged: Some(ffi::NET_CONNECTED),
+    }
+    .status()
+    .ip?
+    .parse()
+    .ok()
 }
 
 impl Backend for VitaWifi {
